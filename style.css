@@ -377,6 +377,8 @@ textarea.text-input { resize: none; line-height: 1.35; }
 
 .sheet .card { margin: 0; }
 .sheet .form-card { margin-top: 20px; }
+.sheet .import-card { margin-bottom: 14px; }
+.import-card .row-title { color: var(--accent); }
 .sheet-open .backdrop { opacity: 1; }
 .sheet-open .sheet { transform: none; }
 

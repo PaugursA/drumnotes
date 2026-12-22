@@ -38,8 +38,9 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
 - Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts.
 - Sākuma ekrānā rādās atgādinājums, ja kopija nav veidota ≥ 14 dienas.
 
-## Ielīmēt no Claude
-- Dati → "Ielīmēt no Claude" nolasa JSON no starpliktuves, parāda priekšskatījumu un pievieno tikai jaunus vingrinājumus.
+## Importēt no JSON
+- "+" → "Importēt no JSON": Claude sagatavotu JSON ielīmē teksta laukā, parāda priekšskatījumu un pievieno tikai jaunus.
+  Clipboard API apzināti netiek lietots: Firefox liedza piekļuvi.
 - Formāts: `{ app: "drumnotes", type: "additions", exercises: [{ name, category, kit, description, targetBpm, usesHand }] }`.
   `id` un `createdAt` vienmēr izveido lietotne. Mainot formātu, jāatjauno arī `data/CLAUDE_PROJECT.md` (lokāls).
 - Vingrinājumu ar jau esošu nosaukumu (arī arhivētu; reģistrs un liekās atstarpes nav svarīgas) izlaiž, nevis pārraksta.

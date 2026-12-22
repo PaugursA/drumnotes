@@ -550,6 +550,8 @@ function openExerciseSheet(exId = null, focusDesc = false) {
             <h2>${ex ? 'Labot vingrinājumu' : 'Jauns vingrinājums'}</h2>
             <button class="link right strong" id="ex-save">Saglabāt</button>
         </div>
+        ${ex ? '' : `<div class="card import-card"><button class="row compact" data-action="import-json"><div class="row-main">
+            <div class="row-title">Importēt no JSON</div></div></button></div>`}
         <input class="text-input" id="ex-name" placeholder="Nosaukums" autocomplete="off" enterkeyhint="done" value="${esc(ex?.name ?? '')}">
         <textarea class="text-input" id="ex-desc" rows="4" placeholder="Apraksts — kas tas par vingrinājumu (nav obligāts)">${esc(ex?.description ?? '')}</textarea>
         <div class="field-label">Tips</div>
@@ -627,12 +629,6 @@ function openSettingsSheet() {
     openSheet(`
         <div class="sheet-head"><span class="link"></span><h2>Dati</h2><button class="link right strong" data-close>Gatavs</button></div>
         <div class="card">
-            <button class="row" data-action="paste"><div class="row-main">
-                <div class="row-title">Ielīmēt no Claude</div>
-                <div class="row-sub">Pievieno jaunus vingrinājumus, esošos nemaina</div>
-            </div></button>
-        </div>
-        <div class="card form-card">
             <button class="row" data-action="export"><div class="row-main">
                 <div class="row-title">Eksportēt rezerves kopiju</div>
                 <div class="row-sub">${last ? `Pēdējā: ${fmtStamp.format(new Date(last))}` : 'Vēl nav veidota'}</div>
@@ -730,7 +726,7 @@ async function importFile(file) {
 }
 
 //======================================================================================================================
-//                                                  PASTE FROM CLAUDE
+//                                                      JSON IMPORT
 //======================================================================================================================
 
 const nameKey = name => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('lv');
@@ -752,11 +748,22 @@ function validAddition(e) {
         && (e.usesHand == null || typeof e.usesHand === 'boolean');
 }
 
-async function pasteFromClaude() {
-    let text;
-    try { text = await navigator.clipboard.readText(); } catch { return toast('Nav piekļuves starpliktuvei'); }
+function openJsonSheet() {
+    openSheet(`
+        <div class="sheet-head"><button class="link" data-close>Atcelt</button><h2>Importēt no JSON</h2>
+            <button class="link right strong" id="json-next">Tālāk</button></div>
+        <textarea class="text-input" id="json-text" rows="10" placeholder="Ielīmē JSON šeit"
+                  autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    `, sheet => {
+        const text = $('#json-text', sheet);
+        $('#json-next', sheet).onclick = () => previewAdditions(text.value);
+        text.focus();
+    });
+}
+
+function previewAdditions(text) {
     const items = parseAdditions(text);
-    if (!items) return toast('Starpliktuvē nav vingrinājumu JSON');
+    if (!items) return toast('Tekstā nav derīga vingrinājumu JSON');
     const bad = items.findIndex(e => !validAddition(e));
     if (bad >= 0) return toast(`Kļūda ${bad + 1}. vingrinājumā`);
 
@@ -788,7 +795,7 @@ function openAdditionsSheet(fresh, skipped) {
             <div class="row-sub">${esc(sub(e))}</div></div></div>`).join('')}</div>` : '';
 
     openSheet(`
-        <div class="sheet-head"><button class="link" data-close>Atcelt</button><h2>No Claude</h2><span class="link"></span></div>
+        <div class="sheet-head"><button class="link" data-close>Atcelt</button><h2>Importēt no JSON</h2><span class="link"></span></div>
         ${card('Tiks pievienoti', fresh, e => [e.category, e.kit, e.targetBpm && `${e.targetBpm} bpm`].filter(Boolean).join(' · '))}
         ${card('Izlaisti', skipped, () => 'Šāds nosaukums jau ir')}
         ${fresh.length ? `<button class="primary" id="add-save">Pievienot (${fresh.length})</button>` : ''}
@@ -818,7 +825,7 @@ const actions = {
     'edit-desc': id => openExerciseSheet(id, true),
     'settings': openSettingsSheet,
     'export': exportData,
-    'paste': pasteFromClaude,
+    'import-json': openJsonSheet,
     'chart-range': (_, el) => { chartRange = Number(el.dataset.days); renderDetail(); },
 };
 
