@@ -13,8 +13,9 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
   Visi dati tiek ielādēti atmiņā startā, izmaiņas tiek rakstītas cauri uz IndexedDB.
 - `navigator.storage.persist()` tiek izsaukts startā. Sākuma ekrānā instalētai PWA neattiecas Safari 7 dienu dzēšana,
   taču rezerves kopija tik un tā ir obligāta.
-- Service Worker: stale-while-revalidate. Pēc deploy jaunā versija parādās nākamajā palaišanas reizē; versijas
-  numurs nav jāmaina. Jauns fails jāpievieno `ASSETS` sarakstam `sw.js`.
+- Service Worker: network-first ar 2 s timeout (`cache: 'no-cache'`, lai apietu GitHub Pages 10 min kešu).
+  Ar internetu katra atvēršana ielādē jaunāko deploy; kešs ir tikai bezsaistes rezerve. Versijas numurs nav
+  jāmaina. Jauns fails jāpievieno `ASSETS` sarakstam `sw.js`.
 
 ## Datu modelis (IndexedDB `drumnotes`, v1)
 - `exercises`: `{ id, name, kit, description: string|null, archived: bool, createdAt }` — `kit` = minimālais nepieciešamais komplekts
