@@ -101,6 +101,11 @@ async function saveExercise(ex) {
     upsert(state.exercises, ex);
 }
 
+async function addExercises(list) {
+    await tx(['exercises'], t => list.forEach(x => t.objectStore('exercises').add(x)));
+    state.exercises.push(...list);
+}
+
 async function saveLog(log) {
     await dbPut('logs', log);
     upsert(state.logs, log);
@@ -622,6 +627,12 @@ function openSettingsSheet() {
     openSheet(`
         <div class="sheet-head"><span class="link"></span><h2>Dati</h2><button class="link right strong" data-close>Gatavs</button></div>
         <div class="card">
+            <button class="row" data-action="paste"><div class="row-main">
+                <div class="row-title">Ielīmēt no Claude</div>
+                <div class="row-sub">Pievieno jaunus vingrinājumus, esošos nemaina</div>
+            </div></button>
+        </div>
+        <div class="card form-card">
             <button class="row" data-action="export"><div class="row-main">
                 <div class="row-title">Eksportēt rezerves kopiju</div>
                 <div class="row-sub">${last ? `Pēdējā: ${fmtStamp.format(new Date(last))}` : 'Vēl nav veidota'}</div>
@@ -719,6 +730,81 @@ async function importFile(file) {
 }
 
 //======================================================================================================================
+//                                                  PASTE FROM CLAUDE
+//======================================================================================================================
+
+const nameKey = name => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('lv');
+
+function parseAdditions(text) {
+    /*
+        Tolerates a code fence or prose around the JSON. Returns null when the text is not an additions document.
+    */
+    let d;
+    try { d = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch { return null; }
+    return d?.app === 'drumnotes' && d.type === 'additions' && Array.isArray(d.exercises) && d.exercises.length ? d.exercises : null;
+}
+
+function validAddition(e) {
+    const filled = v => typeof v === 'string' && v.trim() !== '';
+    return filled(e?.name) && filled(e.category) && filled(e.kit)
+        && (e.description == null || typeof e.description === 'string')
+        && (e.targetBpm == null || (Number.isInteger(e.targetBpm) && e.targetBpm >= BPM_MIN && e.targetBpm <= BPM_MAX))
+        && (e.usesHand == null || typeof e.usesHand === 'boolean');
+}
+
+async function pasteFromClaude() {
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { return toast('Nav piekļuves starpliktuvei'); }
+    const items = parseAdditions(text);
+    if (!items) return toast('Starpliktuvē nav vingrinājumu JSON');
+    const bad = items.findIndex(e => !validAddition(e));
+    if (bad >= 0) return toast(`Kļūda ${bad + 1}. vingrinājumā`);
+
+    const taken = new Set(state.exercises.map(e => nameKey(e.name)));
+    const fresh = [], skipped = [];
+    const now = Date.now();
+    items.forEach((e, i) => {
+        const key = nameKey(e.name);
+        if (taken.has(key)) return skipped.push(e);
+        taken.add(key);
+        fresh.push(normalizeExercise({
+            id: crypto.randomUUID(),
+            name: e.name.trim(),
+            category: e.category.trim(),
+            kit: e.kit.trim(),
+            description: e.description?.trim() || null,
+            targetBpm: e.targetBpm ?? null,
+            usesHand: e.usesHand,
+            archived: false,
+            createdAt: now + i,
+        }));
+    });
+    openAdditionsSheet(fresh, skipped);
+}
+
+function openAdditionsSheet(fresh, skipped) {
+    const card = (title, list, sub) => list.length ? `<div class="group-title">${title}</div><div class="card">${list.map(e => `
+        <div class="row compact"><div class="row-main"><div class="row-title">${esc(e.name)}</div>
+            <div class="row-sub">${esc(sub(e))}</div></div></div>`).join('')}</div>` : '';
+
+    openSheet(`
+        <div class="sheet-head"><button class="link" data-close>Atcelt</button><h2>No Claude</h2><span class="link"></span></div>
+        ${card('Tiks pievienoti', fresh, e => [e.category, e.kit, e.targetBpm && `${e.targetBpm} bpm`].filter(Boolean).join(' · '))}
+        ${card('Izlaisti', skipped, () => 'Šāds nosaukums jau ir')}
+        ${fresh.length ? `<button class="primary" id="add-save">Pievienot (${fresh.length})</button>` : ''}
+    `, sheet => {
+        const save = $('#add-save', sheet);
+        if (save) save.onclick = async () => {
+            save.disabled = true;
+            await addExercises(fresh);
+            closeSheet();
+            render();
+            toast(`Pievienoti: ${fresh.length}`);
+        };
+    });
+}
+
+//======================================================================================================================
 //                                                       EVENTS
 //======================================================================================================================
 
@@ -732,6 +818,7 @@ const actions = {
     'edit-desc': id => openExerciseSheet(id, true),
     'settings': openSettingsSheet,
     'export': exportData,
+    'paste': pasteFromClaude,
     'chart-range': (_, el) => { chartRange = Number(el.dataset.days); renderDetail(); },
 };
 

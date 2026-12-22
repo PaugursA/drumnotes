@@ -38,5 +38,15 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
 - Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts.
 - Sākuma ekrānā rādās atgādinājums, ja kopija nav veidota ≥ 14 dienas.
 
+## Ielīmēt no Claude
+- Dati → "Ielīmēt no Claude" nolasa JSON no starpliktuves, parāda priekšskatījumu un pievieno tikai jaunus vingrinājumus.
+- Formāts: `{ app: "drumnotes", type: "additions", exercises: [{ name, category, kit, description, targetBpm, usesHand }] }`.
+  `id` un `createdAt` vienmēr izveido lietotne. Mainot formātu, jāatjauno arī `data/CLAUDE_PROJECT.md` (lokāls).
+- Vingrinājumu ar jau esošu nosaukumu (arī arhivētu; reģistrs un liekās atstarpes nav svarīgas) izlaiž, nevis pārraksta.
+
 ## Lokāla pārbaude
 `python3 -m http.server` un atver `http://localhost:8000` (localhost skaitās drošs konteksts SW/IndexedDB vajadzībām).
+
+## Par bundzinieku
+Ja eksistē `data/ABOUT.md` (lokāls, nav git), tajā ir info par bundzinieku: pieredze, prasmju līmenis, aktuālie BPM.
+Izlasi to pirms jautājumiem par vingrinājumiem, dziesmām vai progresu.
