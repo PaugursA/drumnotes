@@ -185,6 +185,7 @@ h1 { font-size: 34px; font-weight: 700; margin: 0; letter-spacing: .2px; }
 
 .segmented { display: flex; background: var(--fill); border-radius: 9px; padding: 2px; }
 .segmented button { flex: 1; padding: 7px 4px; border-radius: 7px; font-size: 14px; font-weight: 500; }
+.segmented.spaced { margin-top: 14px; }
 .segmented .on { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
 
 .field-label { color: var(--sub); font-size: 13px; text-transform: uppercase; letter-spacing: .3px; margin: 18px 4px 4px; }

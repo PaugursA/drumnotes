@@ -177,7 +177,8 @@ function historyDay(s) {
 }
 
 const bpmText = l => l.bpmTo != null ? `${l.bpmFrom}–${l.bpmTo}` : String(l.bpmFrom);
-const logOrder = (a, b) => (b.date + b.time).localeCompare(a.date + a.time);
+const logLabel = l => `${l.hand ? `${l.hand} · ` : ''}${bpmText(l)} bpm`;
+const logOrder = (a, b) => (b.date + b.time).localeCompare(a.date + a.time) || b.createdAt - a.createdAt;
 const logsOf = id => state.logs.filter(l => l.exerciseId === id).sort(logOrder);
 const exById = id => state.exercises.find(e => e.id === id);
 
@@ -232,8 +233,8 @@ function homeRow(ex, t) {
     const todays = logs.filter(l => l.date === t);
     const done = todays.length > 0;
     let sub = 'Vēl nav spēlēts';
-    if (done) sub = `Šodien · ${bpmText(todays[0])} bpm` + (todays.length > 1 ? ` · ${todays.length}×` : '');
-    else if (logs.length) sub = `${cap(relDay(logs[0].date))} · ${bpmText(logs[0])} bpm`;
+    if (done) sub = `Šodien · ${todays.slice().reverse().map(logLabel).join(', ')}`;
+    else if (logs.length) sub = `${cap(relDay(logs[0].date))} · ${logLabel(logs[0])}`;
 
     return `<button class="row" data-action="log" data-id="${ex.id}">
         <div class="row-main"><div class="row-title">${esc(ex.name)}</div><div class="row-sub${done ? ' done' : ''}">${sub}</div></div>
@@ -280,7 +281,7 @@ function renderDetail() {
             day = l.date;
         }
         history += `<button class="row compact" data-action="edit-log" data-id="${l.id}">
-            <div class="row-main"><div class="row-title">${bpmText(l)} bpm</div>${l.note ? `<div class="row-sub">${esc(l.note)}</div>` : ''}</div>
+            <div class="row-main"><div class="row-title">${logLabel(l)}</div>${l.note ? `<div class="row-sub">${esc(l.note)}</div>` : ''}</div>
             <span class="row-time">${l.time}</span></button>`;
     }
     if (day) history += '</div>';
@@ -402,6 +403,9 @@ function openLogSheet(exId, logId = null) {
     const from = src?.bpmFrom ?? 60;
     const to = src?.bpmTo ?? from + 20;
     const todays = editing ? [] : history.filter(l => l.date === t);
+    const OTHER_HAND = { L: 'R', R: 'L' };
+    const todayHand = todays.find(l => l.hand)?.hand;
+    let hand = editing ? editing.hand ?? null : todayHand ? OTHER_HAND[todayHand] : history[0]?.hand ?? null;
 
     openSheet(`
         <div class="sheet-head">
@@ -409,8 +413,13 @@ function openLogSheet(exId, logId = null) {
             <h2>${esc(ex.name)}</h2>
             ${editing ? '<span class="link"></span>' : `<button class="link right" data-action="detail" data-id="${ex.id}">Vēsture</button>`}
         </div>
-        ${todays.length ? `<div class="today-note">Šodien jau: ${todays.map(l => `${l.time} · ${bpmText(l)} bpm`).join(', ')}</div>` : ''}
-        <div class="segmented" id="mode">
+        ${todays.length ? `<div class="today-note">Šodien jau: ${todays.map(l => `${l.time} · ${logLabel(l)}`).join(', ')}</div>` : ''}
+        <div class="field-label">Vadošā roka</div>
+        <div class="segmented" id="hand">
+            ${[['', '—'], ['L', 'L'], ['R', 'R']].map(([v, label]) =>
+                `<button type="button" data-hand="${v}" class="${(hand ?? '') === v ? 'on' : ''}">${label}</button>`).join('')}
+        </div>
+        <div class="segmented spaced" id="mode">
             <button type="button" data-mode="single" class="${isRange ? '' : 'on'}">Temps</button>
             <button type="button" data-mode="range" class="${isRange ? 'on' : ''}">Diapazons</button>
         </div>
@@ -435,6 +444,13 @@ function openLogSheet(exId, logId = null) {
             $('#to-wrap', sheet).hidden = !range;
             $('#from-label', sheet).textContent = range ? 'No' : 'BPM';
         };
+        const handEl = $('#hand', sheet);
+        handEl.onclick = e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            hand = b.dataset.hand || null;
+            handEl.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+        };
         sheet.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
             const input = $('input', b.parentElement);
             input.value = clampBpm((parseInt(input.value, 10) || 60) + Number(b.dataset.step));
@@ -454,13 +470,14 @@ function openLogSheet(exId, logId = null) {
                 time: ($('#f-time', sheet).value || timeStr(new Date())).slice(0, 5),
                 bpmFrom,
                 bpmTo,
+                hand,
                 note: note || null,
                 createdAt: editing?.createdAt ?? Date.now(),
             };
             await saveLog(log);
             closeSheet();
             render();
-            toast(editing ? 'Saglabāts' : `✓ ${ex.name} · ${bpmText(log)} bpm`);
+            toast(editing ? 'Saglabāts' : `✓ ${ex.name} · ${logLabel(log)}`);
         };
 
         if (editing) $('#f-delete', sheet).onclick = async () => {
@@ -611,7 +628,8 @@ function validBackup(d) {
     return d?.app === 'drumnotes' && d.schema <= BACKUP_SCHEMA && Array.isArray(d.exercises) && Array.isArray(d.logs)
         && d.exercises.every(e => typeof e.id === 'string' && typeof e.name === 'string' && typeof e.kit === 'string')
         && d.logs.every(l => typeof l.id === 'string' && typeof l.exerciseId === 'string' && isDate(l.date)
-            && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo)));
+            && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo))
+            && [undefined, null, 'L', 'R'].includes(l.hand));
 }
 
 async function importFile(file) {

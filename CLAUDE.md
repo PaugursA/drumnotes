@@ -19,9 +19,11 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
 ## Datu modelis (IndexedDB `drumnotes`, v1)
 - `exercises`: `{ id, name, kit, archived: bool, createdAt }` — `kit` = minimālais nepieciešamais komplekts
   (noklusētie "Pad", "Bungas"; var pievienot citus). Galvenais saraksts grupēts pēc `kit`.
-- `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, note: string|null, createdAt }`
+- `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, hand: "L"|"R"|null, note: string|null, createdAt }`
   — viens temps → `bpmTo = null`; diapazons → `bpmFrom < bpmTo`. Datums/laiks ir lokālie (bez laika joslas).
-  Vienā dienā vienam vingrinājumam drīkst būt vairāki ieraksti.
+  Vienā dienā vienam vingrinājumam drīkst būt vairāki ieraksti (piem., ar mainītu vadošo roku).
+  `hand` = vadošā roka; ielogojot tā tiek ieteikta automātiski: pretējā šodienas pēdējai, citādi pēdējā lietotā.
+  Vecākos ierakstos `hand` var nebūt (≡ null).
 - `meta`: `{ key, value }` — `lastBackup` (epoch ms), `lastKit`.
 - Shēmas izmaiņām: palielini `DB_VERSION` + migrācija `onupgradeneeded`, un `BACKUP_SCHEMA` + imports vecākām kopijām.
 
