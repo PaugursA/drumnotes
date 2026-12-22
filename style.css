@@ -12,6 +12,7 @@
     --accent: #f06a12;
     --accent-soft: rgba(240, 106, 18, .22);
     --danger: #ff3b30;
+    --seg-on: #ffffff;
     color-scheme: light dark;
 }
 
@@ -25,6 +26,7 @@
         --fill: rgba(120, 120, 128, .24);
         --accent: #ff8a3d;
         --accent-soft: rgba(255, 138, 61, .3);
+        --seg-on: #636366;
     }
 }
 
@@ -186,7 +188,9 @@ h1 { font-size: 34px; font-weight: 700; margin: 0; letter-spacing: .2px; }
 .segmented { display: flex; background: var(--fill); border-radius: 9px; padding: 2px; }
 .segmented button { flex: 1; padding: 7px 4px; border-radius: 7px; font-size: 14px; font-weight: 500; }
 .segmented.spaced { margin-top: 14px; }
-.segmented .on { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+.segmented .on { background: var(--seg-on); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+#hand button { padding: 10px 4px; font-size: 17px; font-weight: 600; }
+#hand .on { background: var(--accent); color: #fff; }
 
 .field-label { color: var(--sub); font-size: 13px; text-transform: uppercase; letter-spacing: .3px; margin: 18px 4px 4px; }
 
@@ -252,6 +256,8 @@ h1 { font-size: 34px; font-weight: 700; margin: 0; letter-spacing: .2px; }
 textarea.text-input { resize: none; line-height: 1.35; }
 
 .desc { margin: 0; padding: 10px 20px 0; color: var(--sub); font-size: 15px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+.desc-btn { display: block; width: 100%; text-align: left; }
+.desc-btn.empty { color: var(--accent); }
 
 .sheet .desc.clamp {
     padding: 0 4px 14px;

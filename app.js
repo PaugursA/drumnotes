@@ -295,7 +295,7 @@ function renderDetail() {
             <button class="link right" data-action="edit-exercise" data-id="${ex.id}">Labot</button>
         </div>
         <div class="large-title"><h1>${esc(ex.name)}</h1><div class="subtitle">${esc(ex.kit)}${ex.archived ? ' · arhivēts' : ''}</div></div>
-        ${ex.description ? `<p class="desc">${esc(ex.description)}</p>` : ''}
+        <button class="desc desc-btn${ex.description ? '' : ' empty'}" data-action="edit-desc" data-id="${ex.id}">${ex.description ? esc(ex.description) : '+ Pievienot aprakstu'}</button>
         <div class="stats">
             <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">dienas</div></div>
             <div class="stat"><div class="stat-val">${max}</div><div class="stat-lbl">maks. bpm</div></div>
@@ -491,7 +491,7 @@ function openLogSheet(exId, logId = null) {
     });
 }
 
-function openExerciseSheet(exId = null) {
+function openExerciseSheet(exId = null, focusDesc = false) {
     const ex = exId ? exById(exId) : null;
     const kits = kitList();
     let kit = ex?.kit ?? state.meta.lastKit ?? kits[0];
@@ -549,7 +549,11 @@ function openExerciseSheet(exId = null) {
             if (!ex.archived) closeDetail();
             render();
         };
-        if (!ex) name.focus();
+        if (focusDesc) {
+            const desc = $('#ex-desc', sheet);
+            desc.focus();
+            desc.setSelectionRange(desc.value.length, desc.value.length);
+        } else if (!ex) name.focus();
     });
 }
 
@@ -664,6 +668,7 @@ const actions = {
     'close-detail': closeDetail,
     'add-exercise': () => openExerciseSheet(),
     'edit-exercise': id => openExerciseSheet(id),
+    'edit-desc': id => openExerciseSheet(id, true),
     'settings': openSettingsSheet,
     'export': exportData,
     'chart-range': (_, el) => { chartRange = Number(el.dataset.days); renderDetail(); },
