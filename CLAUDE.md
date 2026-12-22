@@ -1,0 +1,34 @@
+# Bungas — bungu vingrinājumu žurnāls (PWA)
+
+Personīga PWA bungu vingrinājumu izpildes reģistrēšanai. Mērķa ierīce: iPhone 17 Pro (instalēta sākuma ekrānā).
+Mitināšana: GitHub Pages (HTTPS → darbojas Service Worker un instalēšana). UI valoda: latviešu.
+
+## Galvenais princips
+UX pāri visam — atzīmēt izpildi ar 2 pieskārieniem (rinda → "Saglabāt"), kā Apple Health ierakstos.
+Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogošanas ceļu.
+
+## Arhitektūra
+- Vanilla JS, bez build soļa un bez atkarībām: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest`, `icons/`.
+- Krātuve: tīrs IndexedDB (Dexie apzināti netiek lietots — datu apjoms ir niecīgs, plāns wrapper pietiek).
+  Visi dati tiek ielādēti atmiņā startā, izmaiņas tiek rakstītas cauri uz IndexedDB.
+- `navigator.storage.persist()` tiek izsaukts startā. Sākuma ekrānā instalētai PWA neattiecas Safari 7 dienu dzēšana,
+  taču rezerves kopija tik un tā ir obligāta.
+- Service Worker: stale-while-revalidate. Pēc deploy jaunā versija parādās nākamajā palaišanas reizē; versijas
+  numurs nav jāmaina. Jauns fails jāpievieno `ASSETS` sarakstam `sw.js`.
+
+## Datu modelis (IndexedDB `drumnotes`, v1)
+- `exercises`: `{ id, name, kit, archived: bool, createdAt }` — `kit` = minimālais nepieciešamais komplekts
+  (noklusētie "Pad", "Bungas"; var pievienot citus). Galvenais saraksts grupēts pēc `kit`.
+- `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, note: string|null, createdAt }`
+  — viens temps → `bpmTo = null`; diapazons → `bpmFrom < bpmTo`. Datums/laiks ir lokālie (bez laika joslas).
+  Vienā dienā vienam vingrinājumam drīkst būt vairāki ieraksti.
+- `meta`: `{ key, value }` — `lastBackup` (epoch ms), `lastKit`.
+- Shēmas izmaiņām: palielini `DB_VERSION` + migrācija `onupgradeneeded`, un `BACKUP_SCHEMA` + imports vecākām kopijām.
+
+## Rezerves kopijas
+- Eksports: JSON (`{ app: "drumnotes", schema, exportedAt, exercises, logs }`) caur iOS Share sheet → Files/iCloud.
+- Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts.
+- Sākuma ekrānā rādās atgādinājums, ja kopija nav veidota ≥ 14 dienas.
+
+## Lokāla pārbaude
+`python3 -m http.server` un atver `http://localhost:8000` (localhost skaitās drošs konteksts SW/IndexedDB vajadzībām).

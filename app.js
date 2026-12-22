@@ -1,0 +1,670 @@
+'use strict';
+
+//======================================================================================================================
+//                                                      CONSTANTS
+//======================================================================================================================
+
+const DB_NAME = 'drumnotes';
+const DB_VERSION = 1;
+const BACKUP_SCHEMA = 1;
+const BPM_MIN = 10;
+const BPM_MAX = 400;
+const BPM_STEP = 5;
+const BACKUP_REMIND_DAYS = 14;
+const DAY_MS = 86400000;
+const DEFAULT_KITS = ['Pad', 'Bungas'];
+const CHART_RANGES = [[30, '1 mēn.'], [90, '3 mēn.'], [365, 'Gads'], [0, 'Viss']];
+
+const ICON = {
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+};
+
+//======================================================================================================================
+//                                                      DATABASE
+//======================================================================================================================
+
+let db;
+
+function openDb() {
+    return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = () => {
+            const d = req.result;
+            d.createObjectStore('exercises', { keyPath: 'id' });
+            d.createObjectStore('logs', { keyPath: 'id' }).createIndex('exerciseId', 'exerciseId');
+            d.createObjectStore('meta', { keyPath: 'key' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+function tx(stores, fn) {
+    return new Promise((resolve, reject) => {
+        const t = db.transaction(stores, 'readwrite');
+        fn(t);
+        t.oncomplete = () => resolve();
+        t.onerror = t.onabort = () => reject(t.error);
+    });
+}
+
+function getAll(store) {
+    return new Promise((resolve, reject) => {
+        const req = db.transaction(store).objectStore(store).getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+}
+
+const dbPut = (store, value) => tx([store], t => t.objectStore(store).put(value));
+
+//======================================================================================================================
+//                                                       STATE
+//======================================================================================================================
+
+/*
+    The whole dataset is small (years of daily logs stay well under a megabyte), so it lives in memory and every
+    change is written through to IndexedDB.
+*/
+const state = { exercises: [], logs: [], meta: {} };
+let detailId = null;
+let chartRange = 90;
+let persisted = false;
+
+async function loadAll() {
+    const [exercises, logs, meta] = await Promise.all([getAll('exercises'), getAll('logs'), getAll('meta')]);
+    state.exercises = exercises;
+    state.logs = logs;
+    state.meta = Object.fromEntries(meta.map(m => [m.key, m.value]));
+}
+
+function upsert(list, item) {
+    const i = list.findIndex(x => x.id === item.id);
+    if (i < 0) list.push(item); else list[i] = item;
+}
+
+async function saveExercise(ex) {
+    await dbPut('exercises', ex);
+    upsert(state.exercises, ex);
+}
+
+async function saveLog(log) {
+    await dbPut('logs', log);
+    upsert(state.logs, log);
+}
+
+async function removeLog(id) {
+    await tx(['logs'], t => t.objectStore('logs').delete(id));
+    state.logs = state.logs.filter(l => l.id !== id);
+}
+
+async function removeExercise(id) {
+    const logIds = state.logs.filter(l => l.exerciseId === id).map(l => l.id);
+    await tx(['exercises', 'logs'], t => {
+        t.objectStore('exercises').delete(id);
+        const logs = t.objectStore('logs');
+        logIds.forEach(i => logs.delete(i));
+    });
+    state.exercises = state.exercises.filter(e => e.id !== id);
+    state.logs = state.logs.filter(l => l.exerciseId !== id);
+}
+
+async function replaceAll(exercises, logs) {
+    await tx(['exercises', 'logs'], t => {
+        const e = t.objectStore('exercises'), l = t.objectStore('logs');
+        e.clear();
+        l.clear();
+        exercises.forEach(x => e.put(x));
+        logs.forEach(x => l.put(x));
+    });
+    state.exercises = exercises;
+    state.logs = logs;
+}
+
+async function setMeta(key, value) {
+    await dbPut('meta', { key, value });
+    state.meta[key] = value;
+}
+
+//======================================================================================================================
+//                                                      HELPERS
+//======================================================================================================================
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const collator = new Intl.Collator('lv');
+const pad2 = n => String(n).padStart(2, '0');
+
+const fmtToday = new Intl.DateTimeFormat('lv', { weekday: 'long', day: 'numeric', month: 'long' });
+const fmtDay = new Intl.DateTimeFormat('lv', { weekday: 'short', day: 'numeric', month: 'long' });
+const fmtDayYear = new Intl.DateTimeFormat('lv', { day: 'numeric', month: 'long', year: 'numeric' });
+const fmtShort = new Intl.DateTimeFormat('lv', { day: 'numeric', month: 'short' });
+const fmtStamp = new Intl.DateTimeFormat('lv', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+const dateStr = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const timeStr = d => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const today = () => dateStr(new Date());
+
+function parseDate(s) {
+    const [y, m, d] = s.split('-').map(Number);
+    return new Date(y, m - 1, d);
+}
+
+function addDays(s, n) {
+    const d = parseDate(s);
+    d.setDate(d.getDate() + n);
+    return dateStr(d);
+}
+
+const daysAgo = s => Math.round((parseDate(today()) - parseDate(s)) / DAY_MS);
+
+function relDay(s) {
+    const n = daysAgo(s);
+    if (n === 0) return 'šodien';
+    if (n === 1) return 'vakar';
+    if (n > 1 && n < 7) return `pirms ${n} d.`;
+    return fmtShort.format(parseDate(s));
+}
+
+function historyDay(s) {
+    const n = daysAgo(s);
+    if (n === 0) return 'Šodien';
+    if (n === 1) return 'Vakar';
+    const d = parseDate(s);
+    return cap(d.getFullYear() === new Date().getFullYear() ? fmtDay.format(d) : fmtDayYear.format(d));
+}
+
+const bpmText = l => l.bpmTo != null ? `${l.bpmFrom}–${l.bpmTo}` : String(l.bpmFrom);
+const logOrder = (a, b) => (b.date + b.time).localeCompare(a.date + a.time);
+const logsOf = id => state.logs.filter(l => l.exerciseId === id).sort(logOrder);
+const exById = id => state.exercises.find(e => e.id === id);
+
+function kitList() {
+    const extra = [...new Set(state.exercises.map(e => e.kit))].filter(k => !DEFAULT_KITS.includes(k));
+    return [...DEFAULT_KITS, ...extra.sort(collator.compare)];
+}
+
+let toastTimer;
+
+function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+//======================================================================================================================
+//                                                        HOME
+//======================================================================================================================
+
+function render() {
+    renderHome();
+    if (detailId) renderDetail();
+}
+
+function renderHome() {
+    const t = today();
+    const active = state.exercises.filter(e => !e.archived);
+    const doneIds = new Set(state.logs.filter(l => l.date === t).map(l => l.exerciseId));
+    const doneCount = active.filter(e => doneIds.has(e.id)).length;
+
+    $('#today-date').textContent = cap(fmtToday.format(new Date()));
+    $('#today-summary').textContent = active.length ? `Šodien izpildīti ${doneCount} no ${active.length}` : '';
+
+    let html = backupBanner();
+    if (!active.length) {
+        html += `<div class="empty"><p>Vēl nav neviena vingrinājuma.</p>
+            <button class="primary" data-action="add-exercise">Pievienot vingrinājumu</button></div>`;
+    }
+    for (const kit of kitList()) {
+        const items = active.filter(e => e.kit === kit).sort((a, b) => collator.compare(a.name, b.name));
+        if (!items.length) continue;
+        html += `<div class="group-title">${esc(kit)}</div><div class="card">${items.map(e => homeRow(e, t)).join('')}</div>`;
+    }
+    $('#home').innerHTML = html;
+}
+
+function homeRow(ex, t) {
+    const logs = logsOf(ex.id);
+    const todays = logs.filter(l => l.date === t);
+    const done = todays.length > 0;
+    let sub = 'Vēl nav spēlēts';
+    if (done) sub = `Šodien · ${bpmText(todays[0])} bpm` + (todays.length > 1 ? ` · ${todays.length}×` : '');
+    else if (logs.length) sub = `${cap(relDay(logs[0].date))} · ${bpmText(logs[0])} bpm`;
+
+    return `<button class="row" data-action="log" data-id="${ex.id}">
+        <div class="row-main"><div class="row-title">${esc(ex.name)}</div><div class="row-sub${done ? ' done' : ''}">${sub}</div></div>
+        <span class="check${done ? ' on' : ''}">${ICON.check}</span></button>`;
+}
+
+function backupBanner() {
+    if (!state.logs.length) return '';
+    const last = state.meta.lastBackup;
+    const days = last ? Math.floor((Date.now() - last) / DAY_MS) : null;
+    if (days !== null && days < BACKUP_REMIND_DAYS) return '';
+    const text = days === null ? 'Rezerves kopija vēl nav veidota' : `Pēdējā rezerves kopija pirms ${days} d.`;
+    return `<button class="banner" data-action="export">${text}<span>Eksportēt</span></button>`;
+}
+
+//======================================================================================================================
+//                                                       DETAIL
+//======================================================================================================================
+
+function openDetail(id) {
+    detailId = id;
+    renderDetail();
+    const el = $('#detail');
+    el.scrollTop = 0;
+    el.classList.add('open');
+}
+
+function closeDetail() {
+    detailId = null;
+    $('#detail').classList.remove('open');
+}
+
+function renderDetail() {
+    const ex = exById(detailId);
+    if (!ex) return closeDetail();
+    const logs = logsOf(ex.id);
+    const max = logs.length ? Math.max(...logs.map(l => l.bpmTo ?? l.bpmFrom)) : '–';
+    const days = new Set(logs.map(l => l.date)).size;
+
+    let history = '', day = null;
+    for (const l of logs) {
+        if (l.date !== day) {
+            history += `${day ? '</div>' : ''}<div class="group-title">${esc(historyDay(l.date))}</div><div class="card">`;
+            day = l.date;
+        }
+        history += `<button class="row compact" data-action="edit-log" data-id="${l.id}">
+            <div class="row-main"><div class="row-title">${bpmText(l)} bpm</div>${l.note ? `<div class="row-sub">${esc(l.note)}</div>` : ''}</div>
+            <span class="row-time">${l.time}</span></button>`;
+    }
+    if (day) history += '</div>';
+
+    const ranges = CHART_RANGES.map(([d, label]) =>
+        `<button data-action="chart-range" data-days="${d}" class="${d === chartRange ? 'on' : ''}">${label}</button>`).join('');
+
+    $('#detail').innerHTML = `
+        <div class="topbar">
+            <button class="back" data-action="close-detail">${ICON.back}Saraksts</button>
+            <button class="link right" data-action="edit-exercise" data-id="${ex.id}">Labot</button>
+        </div>
+        <div class="large-title"><h1>${esc(ex.name)}</h1><div class="subtitle">${esc(ex.kit)}${ex.archived ? ' · arhivēts' : ''}</div></div>
+        <div class="stats">
+            <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">dienas</div></div>
+            <div class="stat"><div class="stat-val">${max}</div><div class="stat-lbl">maks. bpm</div></div>
+            <div class="stat"><div class="stat-val small">${logs.length ? cap(relDay(logs[0].date)) : '–'}</div><div class="stat-lbl">pēdējo reizi</div></div>
+        </div>
+        <div class="pad"><button class="primary" data-action="log" data-id="${ex.id}">Ielogot</button></div>
+        <div class="group-title">Temps</div>
+        <div class="card chart-card"><div class="segmented">${ranges}</div>${chartSvg(logs, chartRange)}</div>
+        ${history || '<p class="muted">Vēl nav ierakstu.</p>'}`;
+}
+
+function niceStep(span) {
+    for (const s of [5, 10, 20, 25, 50, 100]) if (span / s <= 4) return s;
+    return 200;
+}
+
+function chartSvg(logs, rangeDays) {
+    /*
+        One point per day: the line follows the day's top tempo, a soft bar spans the day's lowest to highest.
+    */
+    const end = today();
+    const start = rangeDays ? addDays(end, -rangeDays) : null;
+    const byDay = new Map();
+    for (const l of logs) {
+        if (start && l.date < start) continue;
+        const hi = l.bpmTo ?? l.bpmFrom;
+        const d = byDay.get(l.date);
+        byDay.set(l.date, d ? { lo: Math.min(d.lo, l.bpmFrom), hi: Math.max(d.hi, hi) } : { lo: l.bpmFrom, hi });
+    }
+    if (!byDay.size) return '<div class="chart-empty">Šajā periodā nav ierakstu</div>';
+
+    const points = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const x1 = parseDate(end).getTime();
+    const x0 = Math.min(parseDate(start ?? points[0][0]).getTime(), x1 - 7 * DAY_MS);
+    const lo = Math.min(...points.map(p => p[1].lo));
+    const hi = Math.max(...points.map(p => p[1].hi));
+    const step = niceStep(hi - lo);
+    let y0 = Math.floor(lo / step) * step, y1 = Math.ceil(hi / step) * step;
+    if (y0 === y1) { y0 -= step; y1 += step; }
+
+    const W = 340, H = 180, L = 30, R = 8, T = 8, B = 22;
+    const sx = s => (L + (parseDate(s).getTime() - x0) / (x1 - x0) * (W - L - R)).toFixed(1);
+    const sy = v => (T + (y1 - v) / (y1 - y0) * (H - T - B)).toFixed(1);
+
+    let svg = '';
+    for (let v = y0; v <= y1; v += step) {
+        svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}"/>`;
+        svg += `<text class="tick" x="${L - 6}" y="${sy(v)}" text-anchor="end" dominant-baseline="middle">${v}</text>`;
+    }
+    const startLabel = start ?? dateStr(new Date(x0));
+    svg += `<text class="tick" x="${L}" y="${H - 4}">${fmtShort.format(parseDate(startLabel))}</text>`;
+    svg += `<text class="tick" x="${W - R}" y="${H - 4}" text-anchor="end">${fmtShort.format(parseDate(end))}</text>`;
+    for (const [d, p] of points) {
+        if (p.lo !== p.hi) svg += `<line class="span" x1="${sx(d)}" x2="${sx(d)}" y1="${sy(p.lo)}" y2="${sy(p.hi)}"/>`;
+    }
+    if (points.length > 1) svg += `<polyline class="line" points="${points.map(([d, p]) => `${sx(d)},${sy(p.hi)}`).join(' ')}"/>`;
+    for (const [d, p] of points) svg += `<circle class="dot" cx="${sx(d)}" cy="${sy(p.hi)}" r="3"/>`;
+
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tempa progress">${svg}</svg>`;
+}
+
+//======================================================================================================================
+//                                                       SHEETS
+//======================================================================================================================
+
+function openSheet(html, mount) {
+    const root = $('#sheet-root');
+    root.innerHTML = `<div class="backdrop"></div><div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+    const sheet = $('.sheet', root);
+    $('.backdrop', root).onclick = closeSheet;
+    sheet.querySelectorAll('[data-close]').forEach(b => b.onclick = closeSheet);
+    mount?.(sheet);
+    void root.offsetHeight; // commit the off-screen position so the slide-in transition runs
+    root.classList.add('sheet-open');
+    document.body.classList.add('locked');
+}
+
+function closeSheet() {
+    const root = $('#sheet-root');
+    root.classList.remove('sheet-open');
+    document.body.classList.remove('locked');
+    document.activeElement?.blur();
+    setTimeout(() => { if (!root.classList.contains('sheet-open')) root.innerHTML = ''; }, 320);
+}
+
+const stepper = (name, value) => `<div class="stepper" data-name="${name}">
+    <button type="button" data-step="${-BPM_STEP}">−${BPM_STEP}</button>
+    <input type="number" inputmode="numeric" pattern="[0-9]*" min="${BPM_MIN}" max="${BPM_MAX}" value="${value}" aria-label="BPM">
+    <button type="button" data-step="${BPM_STEP}">+${BPM_STEP}</button></div>`;
+
+const clampBpm = v => Math.min(BPM_MAX, Math.max(BPM_MIN, v));
+
+function readBpm(sheet, name) {
+    const v = Number($(`.stepper[data-name=${name}] input`, sheet).value);
+    return Number.isInteger(v) && v >= BPM_MIN && v <= BPM_MAX ? v : null;
+}
+
+function openLogSheet(exId, logId = null) {
+    const ex = exById(exId);
+    const editing = logId ? state.logs.find(l => l.id === logId) : null;
+    const history = logsOf(exId);
+    const src = editing ?? history[0];
+    const now = new Date();
+    const t = dateStr(now);
+    const isRange = src?.bpmTo != null;
+    const from = src?.bpmFrom ?? 60;
+    const to = src?.bpmTo ?? from + 20;
+    const todays = editing ? [] : history.filter(l => l.date === t);
+
+    openSheet(`
+        <div class="sheet-head">
+            <button class="link" data-close>Atcelt</button>
+            <h2>${esc(ex.name)}</h2>
+            ${editing ? '<span class="link"></span>' : `<button class="link right" data-action="detail" data-id="${ex.id}">Vēsture</button>`}
+        </div>
+        ${todays.length ? `<div class="today-note">Šodien jau: ${todays.map(l => `${l.time} · ${bpmText(l)} bpm`).join(', ')}</div>` : ''}
+        <div class="segmented" id="mode">
+            <button type="button" data-mode="single" class="${isRange ? '' : 'on'}">Temps</button>
+            <button type="button" data-mode="range" class="${isRange ? 'on' : ''}">Diapazons</button>
+        </div>
+        <div class="field-label" id="from-label">${isRange ? 'No' : 'BPM'}</div>
+        ${stepper('from', from)}
+        <div id="to-wrap" ${isRange ? '' : 'hidden'}><div class="field-label">Līdz</div>${stepper('to', to)}</div>
+        <div class="card form-card"><div class="form-row"><span>Datums</span><span class="dt">
+            <input type="date" id="f-date" value="${editing?.date ?? t}" max="${t}">
+            <input type="time" id="f-time" value="${editing?.time ?? timeStr(now)}">
+        </span></div></div>
+        <input class="text-input" id="f-note" placeholder="Piezīme" maxlength="500" enterkeyhint="done" value="${esc(editing?.note ?? '')}">
+        <button class="primary" id="f-save">${editing ? 'Saglabāt izmaiņas' : 'Saglabāt'}</button>
+        ${editing ? '<button class="danger-btn" id="f-delete">Dzēst ierakstu</button>' : ''}
+    `, sheet => {
+        let range = isRange;
+        const mode = $('#mode', sheet);
+        mode.onclick = e => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            range = b.dataset.mode === 'range';
+            mode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+            $('#to-wrap', sheet).hidden = !range;
+            $('#from-label', sheet).textContent = range ? 'No' : 'BPM';
+        };
+        sheet.querySelectorAll('[data-step]').forEach(b => b.onclick = () => {
+            const input = $('input', b.parentElement);
+            input.value = clampBpm((parseInt(input.value, 10) || 60) + Number(b.dataset.step));
+        });
+        $('#f-note', sheet).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+
+        $('#f-save', sheet).onclick = async () => {
+            const a = readBpm(sheet, 'from'), b = range ? readBpm(sheet, 'to') : null;
+            if (a === null || (range && b === null)) return toast(`BPM jābūt no ${BPM_MIN} līdz ${BPM_MAX}`);
+            const bpmFrom = range ? Math.min(a, b) : a;
+            const bpmTo = range && a !== b ? Math.max(a, b) : null;
+            const note = $('#f-note', sheet).value.trim();
+            const log = {
+                id: editing?.id ?? crypto.randomUUID(),
+                exerciseId: exId,
+                date: $('#f-date', sheet).value || t,
+                time: ($('#f-time', sheet).value || timeStr(new Date())).slice(0, 5),
+                bpmFrom,
+                bpmTo,
+                note: note || null,
+                createdAt: editing?.createdAt ?? Date.now(),
+            };
+            await saveLog(log);
+            closeSheet();
+            render();
+            toast(editing ? 'Saglabāts' : `✓ ${ex.name} · ${bpmText(log)} bpm`);
+        };
+
+        if (editing) $('#f-delete', sheet).onclick = async () => {
+            if (!confirm('Dzēst šo ierakstu?')) return;
+            await removeLog(editing.id);
+            closeSheet();
+            render();
+        };
+    });
+}
+
+function openExerciseSheet(exId = null) {
+    const ex = exId ? exById(exId) : null;
+    const kits = kitList();
+    let kit = ex?.kit ?? state.meta.lastKit ?? kits[0];
+
+    openSheet(`
+        <div class="sheet-head">
+            <button class="link" data-close>Atcelt</button>
+            <h2>${ex ? 'Labot vingrinājumu' : 'Jauns vingrinājums'}</h2>
+            <button class="link right strong" id="ex-save">Saglabāt</button>
+        </div>
+        <input class="text-input" id="ex-name" placeholder="Nosaukums" autocomplete="off" enterkeyhint="done" value="${esc(ex?.name ?? '')}">
+        <div class="field-label">Nepieciešamais komplekts</div>
+        <div class="chips" id="kits">
+            ${kits.map(k => `<button type="button" class="chip${k === kit ? ' on' : ''}" data-kit="${esc(k)}">${esc(k)}</button>`).join('')}
+            <button type="button" class="chip add" id="kit-add">+ Cits</button>
+        </div>
+        <input class="text-input" id="kit-new" placeholder="Komplekta nosaukums" autocomplete="off" hidden>
+        ${ex ? `<button class="danger-btn" id="ex-archive">${ex.archived ? 'Atjaunot no arhīva' : 'Arhivēt'}</button>` : ''}
+    `, sheet => {
+        const name = $('#ex-name', sheet), kitNew = $('#kit-new', sheet), chips = $('#kits', sheet);
+        chips.onclick = e => {
+            const b = e.target.closest('[data-kit]');
+            if (!b) return;
+            kit = b.dataset.kit;
+            kitNew.hidden = true;
+            chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
+        };
+        $('#kit-add', sheet).onclick = () => {
+            kit = null;
+            chips.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+            kitNew.hidden = false;
+            kitNew.focus();
+        };
+
+        const save = async () => {
+            const n = name.value.trim();
+            const k = kit ?? kitNew.value.trim();
+            if (!n) return name.focus();
+            if (!k) return kitNew.focus();
+            await saveExercise({ id: ex?.id ?? crypto.randomUUID(), name: n, kit: k, archived: ex?.archived ?? false,
+                                 createdAt: ex?.createdAt ?? Date.now() });
+            await setMeta('lastKit', k);
+            closeSheet();
+            render();
+            if (!ex) toast(`Pievienots: ${n}`);
+        };
+        $('#ex-save', sheet).onclick = save;
+        name.onkeydown = kitNew.onkeydown = e => { if (e.key === 'Enter') save(); };
+
+        if (ex) $('#ex-archive', sheet).onclick = async () => {
+            await saveExercise({ ...ex, archived: !ex.archived });
+            closeSheet();
+            if (!ex.archived) closeDetail();
+            render();
+        };
+        if (!ex) name.focus();
+    });
+}
+
+function openSettingsSheet() {
+    const last = state.meta.lastBackup;
+    const archived = state.exercises.filter(e => e.archived).sort((a, b) => collator.compare(a.name, b.name));
+
+    openSheet(`
+        <div class="sheet-head"><span class="link"></span><h2>Dati</h2><button class="link right strong" data-close>Gatavs</button></div>
+        <div class="card">
+            <button class="row" data-action="export"><div class="row-main">
+                <div class="row-title">Eksportēt rezerves kopiju</div>
+                <div class="row-sub">${last ? `Pēdējā: ${fmtStamp.format(new Date(last))}` : 'Vēl nav veidota'}</div>
+            </div></button>
+            <button class="row" id="import-btn"><div class="row-main">
+                <div class="row-title">Atjaunot no kopijas</div>
+                <div class="row-sub">Aizstāj visus pašreizējos datus</div>
+            </div></button>
+        </div>
+        <input type="file" id="import-file" accept=".json,application/json" hidden>
+        <p class="footnote">${state.exercises.length} vingrinājumi · ${state.logs.length} ieraksti${persisted ? ' · krātuve aizsargāta pret automātisku dzēšanu' : ''}</p>
+        ${archived.length ? `<div class="group-title">Arhivētie</div><div class="card">${archived.map(e => `
+            <div class="row compact"><div class="row-main"><div class="row-title">${esc(e.name)}</div>
+                <div class="row-sub">${esc(e.kit)} · ${logsOf(e.id).length} ieraksti</div></div>
+                <div class="row-actions"><button data-restore="${e.id}">Atjaunot</button><button class="danger" data-remove="${e.id}">Dzēst</button></div>
+            </div>`).join('')}</div>` : ''}
+    `, sheet => {
+        const file = $('#import-file', sheet);
+        $('#import-btn', sheet).onclick = () => file.click();
+        file.onchange = () => file.files[0] && importFile(file.files[0]);
+        sheet.querySelectorAll('[data-restore]').forEach(b => b.onclick = async () => {
+            await saveExercise({ ...exById(b.dataset.restore), archived: false });
+            render();
+            openSettingsSheet();
+        });
+        sheet.querySelectorAll('[data-remove]').forEach(b => b.onclick = async () => {
+            const ex = exById(b.dataset.remove);
+            if (!confirm(`Neatgriezeniski dzēst "${ex.name}" un visus tā ierakstus?`)) return;
+            await removeExercise(ex.id);
+            render();
+            openSettingsSheet();
+        });
+    });
+}
+
+//======================================================================================================================
+//                                                       BACKUP
+//======================================================================================================================
+
+function exportData() {
+    /*
+        Not async up to navigator.share(): iOS rejects share() unless it runs in the same task as the tap.
+    */
+    const data = { app: 'drumnotes', schema: BACKUP_SCHEMA, exportedAt: new Date().toISOString(),
+                   exercises: state.exercises, logs: state.logs };
+    const name = `drumnotes-${today()}.json`;
+    const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
+
+    const done = async () => {
+        await setMeta('lastBackup', Date.now());
+        render();
+        toast('Rezerves kopija izveidota');
+    };
+
+    if (navigator.canShare?.({ files: [file] })) {
+        navigator.share({ files: [file] }).then(done, err => { if (err.name !== 'AbortError') toast(`Kļūda: ${err.message}`); });
+    } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file);
+        a.download = name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        done();
+    }
+}
+
+function validBackup(d) {
+    const isDate = s => /^\d{4}-\d\d-\d\d$/.test(s);
+    const isTime = s => /^\d\d:\d\d$/.test(s);
+    return d?.app === 'drumnotes' && d.schema <= BACKUP_SCHEMA && Array.isArray(d.exercises) && Array.isArray(d.logs)
+        && d.exercises.every(e => typeof e.id === 'string' && typeof e.name === 'string' && typeof e.kit === 'string')
+        && d.logs.every(l => typeof l.id === 'string' && typeof l.exerciseId === 'string' && isDate(l.date)
+            && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo)));
+}
+
+async function importFile(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { return toast('Nevar nolasīt failu'); }
+    if (!validBackup(data)) return toast('Fails nav derīga rezerves kopija');
+
+    const when = data.exportedAt ? fmtStamp.format(new Date(data.exportedAt)) : 'nezināma datuma';
+    if (!confirm(`Aizstāt pašreizējos datus (${state.exercises.length} vingr., ${state.logs.length} ier.) `
+               + `ar kopiju no ${when} (${data.exercises.length} vingr., ${data.logs.length} ier.)?`)) return;
+
+    await replaceAll(data.exercises, data.logs);
+    closeSheet();
+    closeDetail();
+    render();
+    toast('Dati atjaunoti');
+}
+
+//======================================================================================================================
+//                                                       EVENTS
+//======================================================================================================================
+
+const actions = {
+    'log': id => openLogSheet(id),
+    'edit-log': id => openLogSheet(state.logs.find(l => l.id === id).exerciseId, id),
+    'detail': id => { closeSheet(); openDetail(id); },
+    'close-detail': closeDetail,
+    'add-exercise': () => openExerciseSheet(),
+    'edit-exercise': id => openExerciseSheet(id),
+    'settings': openSettingsSheet,
+    'export': exportData,
+    'chart-range': (_, el) => { chartRange = Number(el.dataset.days); renderDetail(); },
+};
+
+document.addEventListener('click', e => {
+    const el = e.target.closest('[data-action]');
+    if (el) actions[el.dataset.action]?.(el.dataset.id, el);
+});
+
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && db) render(); });
+
+//======================================================================================================================
+//                                                       STARTUP
+//======================================================================================================================
+
+async function init() {
+    db = await openDb();
+    await loadAll();
+    render();
+    navigator.storage?.persist?.().then(p => { persisted = p; });
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+}
+
+init().catch(err => {
+    $('#home').innerHTML = `<p class="muted">Neizdevās atvērt datubāzi: ${esc(err.message)}</p>`;
+});
