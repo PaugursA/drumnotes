@@ -17,8 +17,9 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
   numurs nav jāmaina. Jauns fails jāpievieno `ASSETS` sarakstam `sw.js`.
 
 ## Datu modelis (IndexedDB `drumnotes`, v1)
-- `exercises`: `{ id, name, kit, archived: bool, createdAt }` — `kit` = minimālais nepieciešamais komplekts
+- `exercises`: `{ id, name, kit, description: string|null, archived: bool, createdAt }` — `kit` = minimālais nepieciešamais komplekts
   (noklusētie "Pad", "Bungas"; var pievienot citus). Galvenais saraksts grupēts pēc `kit`.
+  `description` = pastāvīgs vingrinājuma apraksts; `logs.note` = konkrētās dienas piezīme.
 - `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, hand: "L"|"R"|null, note: string|null, createdAt }`
   — viens temps → `bpmTo = null`; diapazons → `bpmFrom < bpmTo`. Datums/laiks ir lokālie (bez laika joslas).
   Vienā dienā vienam vingrinājumam drīkst būt vairāki ieraksti (piem., ar mainītu vadošo roku).

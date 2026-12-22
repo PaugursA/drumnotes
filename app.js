@@ -295,6 +295,7 @@ function renderDetail() {
             <button class="link right" data-action="edit-exercise" data-id="${ex.id}">Labot</button>
         </div>
         <div class="large-title"><h1>${esc(ex.name)}</h1><div class="subtitle">${esc(ex.kit)}${ex.archived ? ' · arhivēts' : ''}</div></div>
+        ${ex.description ? `<p class="desc">${esc(ex.description)}</p>` : ''}
         <div class="stats">
             <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">dienas</div></div>
             <div class="stat"><div class="stat-val">${max}</div><div class="stat-lbl">maks. bpm</div></div>
@@ -413,6 +414,7 @@ function openLogSheet(exId, logId = null) {
             <h2>${esc(ex.name)}</h2>
             ${editing ? '<span class="link"></span>' : `<button class="link right" data-action="detail" data-id="${ex.id}">Vēsture</button>`}
         </div>
+        ${ex.description && !editing ? `<p class="desc clamp">${esc(ex.description)}</p>` : ''}
         ${todays.length ? `<div class="today-note">Šodien jau: ${todays.map(l => `${l.time} · ${logLabel(l)}`).join(', ')}</div>` : ''}
         <div class="field-label">Vadošā roka</div>
         <div class="segmented" id="hand">
@@ -430,7 +432,7 @@ function openLogSheet(exId, logId = null) {
             <input type="date" id="f-date" value="${editing?.date ?? t}" max="${t}">
             <input type="time" id="f-time" value="${editing?.time ?? timeStr(now)}">
         </span></div></div>
-        <input class="text-input" id="f-note" placeholder="Piezīme" maxlength="500" enterkeyhint="done" value="${esc(editing?.note ?? '')}">
+        <input class="text-input" id="f-note" placeholder="Dienas piezīme" maxlength="500" enterkeyhint="done" value="${esc(editing?.note ?? '')}">
         <button class="primary" id="f-save">${editing ? 'Saglabāt izmaiņas' : 'Saglabāt'}</button>
         ${editing ? '<button class="danger-btn" id="f-delete">Dzēst ierakstu</button>' : ''}
     `, sheet => {
@@ -501,6 +503,7 @@ function openExerciseSheet(exId = null) {
             <button class="link right strong" id="ex-save">Saglabāt</button>
         </div>
         <input class="text-input" id="ex-name" placeholder="Nosaukums" autocomplete="off" enterkeyhint="done" value="${esc(ex?.name ?? '')}">
+        <textarea class="text-input" id="ex-desc" rows="4" placeholder="Apraksts — kas tas par vingrinājumu (nav obligāts)">${esc(ex?.description ?? '')}</textarea>
         <div class="field-label">Nepieciešamais komplekts</div>
         <div class="chips" id="kits">
             ${kits.map(k => `<button type="button" class="chip${k === kit ? ' on' : ''}" data-kit="${esc(k)}">${esc(k)}</button>`).join('')}
@@ -529,8 +532,9 @@ function openExerciseSheet(exId = null) {
             const k = kit ?? kitNew.value.trim();
             if (!n) return name.focus();
             if (!k) return kitNew.focus();
-            await saveExercise({ id: ex?.id ?? crypto.randomUUID(), name: n, kit: k, archived: ex?.archived ?? false,
-                                 createdAt: ex?.createdAt ?? Date.now() });
+            const description = $('#ex-desc', sheet).value.trim() || null;
+            await saveExercise({ id: ex?.id ?? crypto.randomUUID(), name: n, kit: k, description,
+                                 archived: ex?.archived ?? false, createdAt: ex?.createdAt ?? Date.now() });
             await setMeta('lastKit', k);
             closeSheet();
             render();
@@ -626,7 +630,8 @@ function validBackup(d) {
     const isDate = s => /^\d{4}-\d\d-\d\d$/.test(s);
     const isTime = s => /^\d\d:\d\d$/.test(s);
     return d?.app === 'drumnotes' && d.schema <= BACKUP_SCHEMA && Array.isArray(d.exercises) && Array.isArray(d.logs)
-        && d.exercises.every(e => typeof e.id === 'string' && typeof e.name === 'string' && typeof e.kit === 'string')
+        && d.exercises.every(e => typeof e.id === 'string' && typeof e.name === 'string' && typeof e.kit === 'string'
+            && (e.description == null || typeof e.description === 'string'))
         && d.logs.every(l => typeof l.id === 'string' && typeof l.exerciseId === 'string' && isDate(l.date)
             && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo))
             && [undefined, null, 'L', 'R'].includes(l.hand));

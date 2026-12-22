@@ -249,6 +249,17 @@ h1 { font-size: 34px; font-weight: 700; margin: 0; letter-spacing: .2px; }
 }
 
 .text-input:focus { outline: 2px solid var(--accent-soft); }
+textarea.text-input { resize: none; line-height: 1.35; }
+
+.desc { margin: 0; padding: 10px 20px 0; color: var(--sub); font-size: 15px; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
+
+.sheet .desc.clamp {
+    padding: 0 4px 14px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 
