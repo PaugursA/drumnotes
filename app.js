@@ -638,6 +638,12 @@ function openSettingsSheet() {
                 <div class="row-sub">Aizstāj visus pašreizējos datus</div>
             </div></button>
         </div>
+        <div class="card form-card">
+            <button class="row" data-action="reload"><div class="row-main">
+                <div class="row-title">Pārlādēt lietotni</div>
+                <div class="row-sub">Ielādē jaunāko versiju, dati paliek</div>
+            </div></button>
+        </div>
         <input type="file" id="import-file" accept=".json,application/json" hidden>
         <p class="footnote">${state.exercises.length} vingrinājumi · ${state.logs.length} ieraksti${persisted ? ' · krātuve aizsargāta pret automātisku dzēšanu' : ''}</p>
         ${archived.length ? `<div class="group-title">Arhivētie</div><div class="card">${archived.map(e => `
@@ -825,6 +831,7 @@ const actions = {
     'edit-desc': id => openExerciseSheet(id, true),
     'settings': openSettingsSheet,
     'export': exportData,
+    'reload': () => location.reload(),
     'import-json': openJsonSheet,
     'chart-range': (_, el) => { chartRange = Number(el.dataset.days); renderDetail(); },
 };
