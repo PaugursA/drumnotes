@@ -18,15 +18,19 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
   jāmaina. Jauns fails jāpievieno `ASSETS` sarakstam `sw.js`.
 
 ## Datu modelis (IndexedDB `drumnotes`, v1)
-- `exercises`: `{ id, name, kit, description: string|null, archived: bool, createdAt }` — `kit` = minimālais nepieciešamais komplekts
-  (noklusētie "Pad", "Bungas"; var pievienot citus). Galvenais saraksts grupēts pēc `kit`.
+- `exercises`: `{ id, name, category, kit, description: string|null, targetBpm: int|null, usesHand: bool, archived: bool, createdAt }`
+  — `category` = tips (noklusētie "Rudimenti", "Subdivīzijas", "Ritmi", "Dziesmas"; var pievienot citus), pēc tā
+  grupēts galvenais saraksts. `kit` = minimālais nepieciešamais komplekts ("Pad", "Bungas", ...), rādīts kā tags.
+  `targetBpm` = mērķa temps (dziesmām — oriģinālais temps). `usesHand` nosaka, vai ielogojot rāda L/R izvēli
+  (pēc noklusējuma izslēgts tipiem "Ritmi" un "Dziesmas").
+  Lauki, kas pievienoti pēc pirmās versijas, tiek aizpildīti `normalizeExercise()` ielādes/importa brīdī — bez DB migrācijas.
   `description` = pastāvīgs vingrinājuma apraksts; `logs.note` = konkrētās dienas piezīme.
 - `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, hand: "L"|"R"|null, note: string|null, createdAt }`
   — viens temps → `bpmTo = null`; diapazons → `bpmFrom < bpmTo`. Datums/laiks ir lokālie (bez laika joslas).
   Vienā dienā vienam vingrinājumam drīkst būt vairāki ieraksti (piem., ar mainītu vadošo roku).
   `hand` = vadošā roka; ielogojot tā tiek ieteikta automātiski: pretējā šodienas pēdējai, citādi pēdējā lietotā.
   Vecākos ierakstos `hand` var nebūt (≡ null).
-- `meta`: `{ key, value }` — `lastBackup` (epoch ms), `lastKit`.
+- `meta`: `{ key, value }` — `lastBackup` (epoch ms), `lastKit`, `lastCategory`.
 - Shēmas izmaiņām: palielini `DB_VERSION` + migrācija `onupgradeneeded`, un `BACKUP_SCHEMA` + imports vecākām kopijām.
 
 ## Rezerves kopijas

@@ -13,6 +13,9 @@ const BPM_STEP = 5;
 const BACKUP_REMIND_DAYS = 14;
 const DAY_MS = 86400000;
 const DEFAULT_KITS = ['Pad', 'Bungas'];
+const DEFAULT_CATEGORIES = ['Rudimenti', 'Subdivīzijas', 'Ritmi', 'Dziesmas'];
+const SONG_CATEGORY = 'Dziesmas';
+const HANDLESS_CATEGORIES = ['Ritmi', 'Dziesmas'];
 const CHART_RANGES = [[30, '1 mēn.'], [90, '3 mēn.'], [365, 'Gads'], [0, 'Viss']];
 
 const ICON = {
@@ -72,9 +75,18 @@ let detailId = null;
 let chartRange = 90;
 let persisted = false;
 
+/*
+    Fills fields added after the first release, so older records and backups need no IndexedDB migration.
+*/
+function normalizeExercise(e) {
+    const category = e.category ?? DEFAULT_CATEGORIES[0];
+    return { description: null, targetBpm: null, ...e, category,
+             usesHand: e.usesHand ?? !HANDLESS_CATEGORIES.includes(category) };
+}
+
 async function loadAll() {
     const [exercises, logs, meta] = await Promise.all([getAll('exercises'), getAll('logs'), getAll('meta')]);
-    state.exercises = exercises;
+    state.exercises = exercises.map(normalizeExercise);
     state.logs = logs;
     state.meta = Object.fromEntries(meta.map(m => [m.key, m.value]));
 }
@@ -177,15 +189,17 @@ function historyDay(s) {
 }
 
 const bpmText = l => l.bpmTo != null ? `${l.bpmFrom}–${l.bpmTo}` : String(l.bpmFrom);
-const logLabel = l => `${l.hand ? `${l.hand} · ` : ''}${bpmText(l)} bpm`;
+const logLabel = (l, target = null) => `${l.hand ? `${l.hand} · ` : ''}${bpmText(l)}${target ? ` / ${target}` : ''} bpm`;
 const logOrder = (a, b) => (b.date + b.time).localeCompare(a.date + a.time) || b.createdAt - a.createdAt;
 const logsOf = id => state.logs.filter(l => l.exerciseId === id).sort(logOrder);
 const exById = id => state.exercises.find(e => e.id === id);
 
-function kitList() {
-    const extra = [...new Set(state.exercises.map(e => e.kit))].filter(k => !DEFAULT_KITS.includes(k));
-    return [...DEFAULT_KITS, ...extra.sort(collator.compare)];
+function optionList(field, defaults) {
+    const extra = [...new Set(state.exercises.map(e => e[field]))].filter(v => !defaults.includes(v));
+    return [...defaults, ...extra.sort(collator.compare)];
 }
+
+const targetLabel = category => category === SONG_CATEGORY ? 'Oriģinālais temps' : 'Mērķa temps';
 
 let toastTimer;
 
@@ -220,10 +234,10 @@ function renderHome() {
         html += `<div class="empty"><p>Vēl nav neviena vingrinājuma.</p>
             <button class="primary" data-action="add-exercise">Pievienot vingrinājumu</button></div>`;
     }
-    for (const kit of kitList()) {
-        const items = active.filter(e => e.kit === kit).sort((a, b) => collator.compare(a.name, b.name));
+    for (const category of optionList('category', DEFAULT_CATEGORIES)) {
+        const items = active.filter(e => e.category === category).sort((a, b) => collator.compare(a.name, b.name));
         if (!items.length) continue;
-        html += `<div class="group-title">${esc(kit)}</div><div class="card">${items.map(e => homeRow(e, t)).join('')}</div>`;
+        html += `<div class="group-title">${esc(category)}</div><div class="card">${items.map(e => homeRow(e, t)).join('')}</div>`;
     }
     $('#home').innerHTML = html;
 }
@@ -233,11 +247,11 @@ function homeRow(ex, t) {
     const todays = logs.filter(l => l.date === t);
     const done = todays.length > 0;
     let sub = 'Vēl nav spēlēts';
-    if (done) sub = `Šodien · ${todays.slice().reverse().map(logLabel).join(', ')}`;
-    else if (logs.length) sub = `${cap(relDay(logs[0].date))} · ${logLabel(logs[0])}`;
+    if (done) sub = `Šodien · ${todays.slice().reverse().map(l => logLabel(l, ex.targetBpm)).join(', ')}`;
+    else if (logs.length) sub = `${cap(relDay(logs[0].date))} · ${logLabel(logs[0], ex.targetBpm)}`;
 
     return `<button class="row" data-action="log" data-id="${ex.id}">
-        <div class="row-main"><div class="row-title">${esc(ex.name)}</div><div class="row-sub${done ? ' done' : ''}">${sub}</div></div>
+        <div class="row-main"><div class="row-title">${esc(ex.name)}<span class="tag">${esc(ex.kit)}</span></div><div class="row-sub${done ? ' done' : ''}">${sub}</div></div>
         <span class="check${done ? ' on' : ''}">${ICON.check}</span></button>`;
 }
 
@@ -294,16 +308,16 @@ function renderDetail() {
             <button class="back" data-action="close-detail">${ICON.back}Saraksts</button>
             <button class="link right" data-action="edit-exercise" data-id="${ex.id}">Labot</button>
         </div>
-        <div class="large-title"><h1>${esc(ex.name)}</h1><div class="subtitle">${esc(ex.kit)}${ex.archived ? ' · arhivēts' : ''}</div></div>
+        <div class="large-title"><h1>${esc(ex.name)}</h1><div class="subtitle">${esc(ex.category)} · ${esc(ex.kit)}${ex.archived ? ' · arhivēts' : ''}</div></div>
         <button class="desc desc-btn${ex.description ? '' : ' empty'}" data-action="edit-desc" data-id="${ex.id}">${ex.description ? esc(ex.description) : '+ Pievienot aprakstu'}</button>
         <div class="stats">
             <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">dienas</div></div>
-            <div class="stat"><div class="stat-val">${max}</div><div class="stat-lbl">maks. bpm</div></div>
+            <div class="stat"><div class="stat-val">${max}${ex.targetBpm ? `<small> / ${ex.targetBpm}</small>` : ''}</div><div class="stat-lbl">maks. bpm</div></div>
             <div class="stat"><div class="stat-val small">${logs.length ? cap(relDay(logs[0].date)) : '–'}</div><div class="stat-lbl">pēdējo reizi</div></div>
         </div>
         <div class="pad"><button class="primary" data-action="log" data-id="${ex.id}">Ielogot</button></div>
         <div class="group-title">Temps</div>
-        <div class="card chart-card"><div class="segmented">${ranges}</div>${chartSvg(logs, chartRange)}</div>
+        <div class="card chart-card"><div class="segmented">${ranges}</div>${chartSvg(logs, chartRange, ex.targetBpm)}</div>
         ${history || '<p class="muted">Vēl nav ierakstu.</p>'}`;
 }
 
@@ -312,7 +326,7 @@ function niceStep(span) {
     return 200;
 }
 
-function chartSvg(logs, rangeDays) {
+function chartSvg(logs, rangeDays, target) {
     /*
         One point per day: the line follows the day's top tempo, a soft bar spans the day's lowest to highest.
     */
@@ -330,8 +344,8 @@ function chartSvg(logs, rangeDays) {
     const points = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
     const x1 = parseDate(end).getTime();
     const x0 = Math.min(parseDate(start ?? points[0][0]).getTime(), x1 - 7 * DAY_MS);
-    const lo = Math.min(...points.map(p => p[1].lo));
-    const hi = Math.max(...points.map(p => p[1].hi));
+    const lo = Math.min(...points.map(p => p[1].lo), target ?? Infinity);
+    const hi = Math.max(...points.map(p => p[1].hi), target ?? -Infinity);
     const step = niceStep(hi - lo);
     let y0 = Math.floor(lo / step) * step, y1 = Math.ceil(hi / step) * step;
     if (y0 === y1) { y0 -= step; y1 += step; }
@@ -348,6 +362,7 @@ function chartSvg(logs, rangeDays) {
     const startLabel = start ?? dateStr(new Date(x0));
     svg += `<text class="tick" x="${L}" y="${H - 4}">${fmtShort.format(parseDate(startLabel))}</text>`;
     svg += `<text class="tick" x="${W - R}" y="${H - 4}" text-anchor="end">${fmtShort.format(parseDate(end))}</text>`;
+    if (target) svg += `<line class="target" x1="${L}" x2="${W - R}" y1="${sy(target)}" y2="${sy(target)}"/>`;
     for (const [d, p] of points) {
         if (p.lo !== p.hi) svg += `<line class="span" x1="${sx(d)}" x2="${sx(d)}" y1="${sy(p.lo)}" y2="${sy(p.hi)}"/>`;
     }
@@ -401,12 +416,13 @@ function openLogSheet(exId, logId = null) {
     const now = new Date();
     const t = dateStr(now);
     const isRange = src?.bpmTo != null;
-    const from = src?.bpmFrom ?? 60;
+    const from = src?.bpmFrom ?? ex.targetBpm ?? 60;
     const to = src?.bpmTo ?? from + 20;
     const todays = editing ? [] : history.filter(l => l.date === t);
     const OTHER_HAND = { L: 'R', R: 'L' };
     const todayHand = todays.find(l => l.hand)?.hand;
-    let hand = editing ? editing.hand ?? null : todayHand ? OTHER_HAND[todayHand] : history[0]?.hand ?? null;
+    let hand = !ex.usesHand ? editing?.hand ?? null
+        : editing ? editing.hand ?? null : todayHand ? OTHER_HAND[todayHand] : history[0]?.hand ?? null;
 
     openSheet(`
         <div class="sheet-head">
@@ -416,16 +432,17 @@ function openLogSheet(exId, logId = null) {
         </div>
         ${ex.description && !editing ? `<p class="desc clamp">${esc(ex.description)}</p>` : ''}
         ${todays.length ? `<div class="today-note">Šodien jau: ${todays.map(l => `${l.time} · ${logLabel(l)}`).join(', ')}</div>` : ''}
-        <div class="field-label">Vadošā roka</div>
+        ${ex.usesHand ? `<div class="field-label">Vadošā roka</div>
         <div class="segmented" id="hand">
             ${[['', '—'], ['L', 'L'], ['R', 'R']].map(([v, label]) =>
                 `<button type="button" data-hand="${v}" class="${(hand ?? '') === v ? 'on' : ''}">${label}</button>`).join('')}
-        </div>
-        <div class="segmented spaced" id="mode">
+        </div>` : ''}
+        <div class="segmented${ex.usesHand ? ' spaced' : ''}" id="mode">
             <button type="button" data-mode="single" class="${isRange ? '' : 'on'}">Temps</button>
             <button type="button" data-mode="range" class="${isRange ? 'on' : ''}">Diapazons</button>
         </div>
-        <div class="field-label" id="from-label">${isRange ? 'No' : 'BPM'}</div>
+        <div class="field-label split"><span id="from-label">${isRange ? 'No' : 'BPM'}</span>${ex.targetBpm
+            ? `<span>${targetLabel(ex.category)}: ${ex.targetBpm}</span>` : ''}</div>
         ${stepper('from', from)}
         <div id="to-wrap" ${isRange ? '' : 'hidden'}><div class="field-label">Līdz</div>${stepper('to', to)}</div>
         <div class="card form-card"><div class="form-row"><span>Datums</span><span class="dt">
@@ -447,7 +464,7 @@ function openLogSheet(exId, logId = null) {
             $('#from-label', sheet).textContent = range ? 'No' : 'BPM';
         };
         const handEl = $('#hand', sheet);
-        handEl.onclick = e => {
+        if (handEl) handEl.onclick = e => {
             const b = e.target.closest('button');
             if (!b) return;
             hand = b.dataset.hand || null;
@@ -491,10 +508,36 @@ function openLogSheet(exId, logId = null) {
     });
 }
 
+const chipGroup = (id, options, selected, placeholder) => `
+    <div class="chips" id="${id}">
+        ${options.map(o => `<button type="button" class="chip${o === selected ? ' on' : ''}" data-value="${esc(o)}">${esc(o)}</button>`).join('')}
+        <button type="button" class="chip add" data-add>+ Cits</button>
+    </div>
+    <input class="text-input" id="${id}-new" placeholder="${placeholder}" autocomplete="off" enterkeyhint="done" hidden>`;
+
+function bindChipGroup(sheet, id, initial, onChange) {
+    const chips = $(`#${id}`, sheet), input = $(`#${id}-new`, sheet);
+    let value = initial;
+    chips.onclick = e => {
+        const b = e.target.closest('.chip');
+        if (!b) return;
+        const adding = b.hasAttribute('data-add');
+        chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b && !adding));
+        value = adding ? null : b.dataset.value;
+        input.hidden = !adding;
+        if (adding) input.focus(); else onChange?.(value);
+    };
+    input.oninput = () => onChange?.(input.value.trim());
+    return { get: () => value ?? input.value.trim(), input };
+}
+
 function openExerciseSheet(exId = null, focusDesc = false) {
     const ex = exId ? exById(exId) : null;
-    const kits = kitList();
-    let kit = ex?.kit ?? state.meta.lastKit ?? kits[0];
+    const categories = optionList('category', DEFAULT_CATEGORIES);
+    const kits = optionList('kit', DEFAULT_KITS);
+    const category = ex?.category ?? state.meta.lastCategory ?? categories[0];
+    const kit = ex?.kit ?? state.meta.lastKit ?? kits[0];
+    const usesHand = ex?.usesHand ?? !HANDLESS_CATEGORIES.includes(category);
 
     openSheet(`
         <div class="sheet-head">
@@ -504,44 +547,59 @@ function openExerciseSheet(exId = null, focusDesc = false) {
         </div>
         <input class="text-input" id="ex-name" placeholder="Nosaukums" autocomplete="off" enterkeyhint="done" value="${esc(ex?.name ?? '')}">
         <textarea class="text-input" id="ex-desc" rows="4" placeholder="Apraksts — kas tas par vingrinājumu (nav obligāts)">${esc(ex?.description ?? '')}</textarea>
+        <div class="field-label">Tips</div>
+        ${chipGroup('cat', categories, category, 'Tipa nosaukums')}
         <div class="field-label">Nepieciešamais komplekts</div>
-        <div class="chips" id="kits">
-            ${kits.map(k => `<button type="button" class="chip${k === kit ? ' on' : ''}" data-kit="${esc(k)}">${esc(k)}</button>`).join('')}
-            <button type="button" class="chip add" id="kit-add">+ Cits</button>
+        ${chipGroup('kit', kits, kit, 'Komplekta nosaukums')}
+        <div class="card form-card">
+            <label class="form-row"><span id="target-label">${targetLabel(category)}</span>
+                <input type="number" class="inline-num" id="ex-target" inputmode="numeric" pattern="[0-9]*" placeholder="— bpm"
+                       min="${BPM_MIN}" max="${BPM_MAX}" value="${ex?.targetBpm ?? ''}"></label>
+            <label class="form-row"><span>Vadošā roka (L/R)</span>
+                <input type="checkbox" class="switch" id="ex-hand" ${usesHand ? 'checked' : ''}></label>
         </div>
-        <input class="text-input" id="kit-new" placeholder="Komplekta nosaukums" autocomplete="off" hidden>
         ${ex ? `<button class="danger-btn" id="ex-archive">${ex.archived ? 'Atjaunot no arhīva' : 'Arhivēt'}</button>` : ''}
     `, sheet => {
-        const name = $('#ex-name', sheet), kitNew = $('#kit-new', sheet), chips = $('#kits', sheet);
-        chips.onclick = e => {
-            const b = e.target.closest('[data-kit]');
-            if (!b) return;
-            kit = b.dataset.kit;
-            kitNew.hidden = true;
-            chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b));
-        };
-        $('#kit-add', sheet).onclick = () => {
-            kit = null;
-            chips.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
-            kitNew.hidden = false;
-            kitNew.focus();
-        };
+        const name = $('#ex-name', sheet), target = $('#ex-target', sheet), handSwitch = $('#ex-hand', sheet);
+        let handTouched = !!ex;
+        handSwitch.onchange = () => { handTouched = true; };
+
+        const cat = bindChipGroup(sheet, 'cat', category, value => {
+            $('#target-label', sheet).textContent = targetLabel(value);
+            if (!handTouched) handSwitch.checked = !HANDLESS_CATEGORIES.includes(value);
+        });
+        const kitGroup = bindChipGroup(sheet, 'kit', kit);
 
         const save = async () => {
-            const n = name.value.trim();
-            const k = kit ?? kitNew.value.trim();
+            const n = name.value.trim(), c = cat.get(), k = kitGroup.get();
             if (!n) return name.focus();
-            if (!k) return kitNew.focus();
-            const description = $('#ex-desc', sheet).value.trim() || null;
-            await saveExercise({ id: ex?.id ?? crypto.randomUUID(), name: n, kit: k, description,
-                                 archived: ex?.archived ?? false, createdAt: ex?.createdAt ?? Date.now() });
+            if (!c) return cat.input.focus();
+            if (!k) return kitGroup.input.focus();
+            const targetBpm = target.value.trim() === '' ? null : Number(target.value);
+            if (targetBpm !== null && !(Number.isInteger(targetBpm) && targetBpm >= BPM_MIN && targetBpm <= BPM_MAX)) {
+                target.focus();
+                return toast(`Temps jābūt no ${BPM_MIN} līdz ${BPM_MAX}`);
+            }
+            await saveExercise({
+                id: ex?.id ?? crypto.randomUUID(),
+                name: n,
+                category: c,
+                kit: k,
+                description: $('#ex-desc', sheet).value.trim() || null,
+                targetBpm,
+                usesHand: handSwitch.checked,
+                archived: ex?.archived ?? false,
+                createdAt: ex?.createdAt ?? Date.now(),
+            });
+            await setMeta('lastCategory', c);
             await setMeta('lastKit', k);
             closeSheet();
             render();
             if (!ex) toast(`Pievienots: ${n}`);
         };
         $('#ex-save', sheet).onclick = save;
-        name.onkeydown = kitNew.onkeydown = e => { if (e.key === 'Enter') save(); };
+        name.onkeydown = cat.input.onkeydown = kitGroup.input.onkeydown = target.onkeydown =
+            e => { if (e.key === 'Enter') save(); };
 
         if (ex) $('#ex-archive', sheet).onclick = async () => {
             await saveExercise({ ...ex, archived: !ex.archived });
@@ -577,7 +635,7 @@ function openSettingsSheet() {
         <p class="footnote">${state.exercises.length} vingrinājumi · ${state.logs.length} ieraksti${persisted ? ' · krātuve aizsargāta pret automātisku dzēšanu' : ''}</p>
         ${archived.length ? `<div class="group-title">Arhivētie</div><div class="card">${archived.map(e => `
             <div class="row compact"><div class="row-main"><div class="row-title">${esc(e.name)}</div>
-                <div class="row-sub">${esc(e.kit)} · ${logsOf(e.id).length} ieraksti</div></div>
+                <div class="row-sub">${esc(e.category)} · ${esc(e.kit)} · ${logsOf(e.id).length} ieraksti</div></div>
                 <div class="row-actions"><button data-restore="${e.id}">Atjaunot</button><button class="danger" data-remove="${e.id}">Dzēst</button></div>
             </div>`).join('')}</div>` : ''}
     `, sheet => {
@@ -635,7 +693,10 @@ function validBackup(d) {
     const isTime = s => /^\d\d:\d\d$/.test(s);
     return d?.app === 'drumnotes' && d.schema <= BACKUP_SCHEMA && Array.isArray(d.exercises) && Array.isArray(d.logs)
         && d.exercises.every(e => typeof e.id === 'string' && typeof e.name === 'string' && typeof e.kit === 'string'
-            && (e.description == null || typeof e.description === 'string'))
+            && (e.description == null || typeof e.description === 'string')
+            && (e.category === undefined || typeof e.category === 'string')
+            && (e.targetBpm == null || Number.isInteger(e.targetBpm))
+            && (e.usesHand === undefined || typeof e.usesHand === 'boolean'))
         && d.logs.every(l => typeof l.id === 'string' && typeof l.exerciseId === 'string' && isDate(l.date)
             && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo))
             && [undefined, null, 'L', 'R'].includes(l.hand));
@@ -650,7 +711,7 @@ async function importFile(file) {
     if (!confirm(`Aizstāt pašreizējos datus (${state.exercises.length} vingr., ${state.logs.length} ier.) `
                + `ar kopiju no ${when} (${data.exercises.length} vingr., ${data.logs.length} ier.)?`)) return;
 
-    await replaceAll(data.exercises, data.logs);
+    await replaceAll(data.exercises.map(normalizeExercise), data.logs);
     closeSheet();
     closeDetail();
     render();

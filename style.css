@@ -279,6 +279,64 @@ textarea.text-input { resize: none; line-height: 1.35; }
 
 .chip.on { background: var(--accent); color: #fff; }
 .chip.add { color: var(--accent); }
+.chips + .text-input { margin-top: 10px; }
+
+.tag {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: var(--fill);
+    color: var(--sub);
+    font-size: 12px;
+    font-weight: 500;
+    vertical-align: 2px;
+}
+
+.field-label.split { display: flex; justify-content: space-between; }
+.field-label.split span + span { text-transform: none; letter-spacing: 0; }
+.form-card .form-row + .form-row { border-top: .5px solid var(--sep); }
+
+.inline-num {
+    width: 96px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    text-align: right;
+    font-size: 17px;
+    -moz-appearance: textfield;
+}
+
+.inline-num::-webkit-outer-spin-button, .inline-num::-webkit-inner-spin-button { -webkit-appearance: none; }
+.inline-num:focus { outline: none; color: var(--accent); }
+
+.switch {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    flex: none;
+    width: 51px;
+    height: 31px;
+    margin: 0;
+    border-radius: 16px;
+    background: var(--fill);
+    transition: background .2s;
+}
+
+.switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, .2);
+    transition: transform .2s;
+}
+
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(20px); }
 
 .today-note {
     margin-bottom: 14px;
@@ -318,6 +376,7 @@ textarea.text-input { resize: none; line-height: 1.35; }
 }
 
 .sheet .card { margin: 0; }
+.sheet .form-card { margin-top: 20px; }
 .sheet-open .backdrop { opacity: 1; }
 .sheet-open .sheet { transform: none; }
 
@@ -366,6 +425,7 @@ textarea.text-input { resize: none; line-height: 1.35; }
 .stat { background: var(--card); border-radius: 12px; padding: 12px; }
 .stat-val { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat-val.small { font-size: 17px; line-height: 26px; }
+.stat-val small { font-size: 14px; font-weight: 600; color: var(--sub); }
 .stat-lbl { color: var(--sub); font-size: 13px; margin-top: 2px; }
 
 .chart-card { padding: 12px; }
@@ -373,6 +433,7 @@ textarea.text-input { resize: none; line-height: 1.35; }
 .chart .grid { stroke: var(--sep); stroke-width: .5; }
 .chart .tick { fill: var(--sub); font-size: 10px; font-family: inherit; }
 .chart .span { stroke: var(--accent-soft); stroke-width: 7; stroke-linecap: round; }
+.chart .target { stroke: var(--sub); stroke-width: 1; stroke-dasharray: 4 3; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .dot { fill: var(--accent); }
 .chart-empty { color: var(--sub); text-align: center; padding: 56px 0; font-size: 15px; }
