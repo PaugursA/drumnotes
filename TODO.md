@@ -35,7 +35,7 @@ Imports aizstāj visus datus, tāpēc tieši pirms migrācijas jāpaņem svaigs 
 - [ ] Danger Keep Away: abus laukus atstāt tukšus.
 
 ### 6. Pēc ieviešanas
-- [ ] Projekta instrukcijās (`CLAUDE.md`, `data/CLAUDE_PROJECT.md`) nomainīt "Subdivīzijas" uz "Laika izjūta".
+- [x] Projekta instrukcijās (`CLAUDE.md`, `data/CLAUDE_PROJECT.md`) nomainīt "Subdivīzijas" uz "Laika izjūta".
 
 ## Ideja: treniņu plānošana (vēl jāizlemj)
 - [ ] Katru dienu īsa iesildīšanās ar pamatiem.

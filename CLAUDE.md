@@ -19,23 +19,28 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
 
 ## Datu modelis (IndexedDB `drumnotes`, v1)
 - `exercises`: `{ id, name, category, kit, description: string|null, targetBpm: int|null, usesHand: bool, archived: bool, createdAt }`
-  — `category` = tips (noklusētie "Rudimenti", "Subdivīzijas", "Ritmi", "Dziesmas"; var pievienot citus), pēc tā
+  — `category` = tips (noklusētie "Rudimenti", "Laika izjūta", "Ritmi", "Dziesmas"; var pievienot citus), pēc tā
   grupēts galvenais saraksts. `kit` = minimālais nepieciešamais komplekts ("Pad", "Bungas", ...), rādīts kā tags.
   `targetBpm` = mērķa temps (dziesmām — oriģinālais temps). `usesHand` nosaka, vai ielogojot rāda L/R izvēli
   (pēc noklusējuma izslēgts tipiem "Ritmi" un "Dziesmas").
-  Lauki, kas pievienoti pēc pirmās versijas, tiek aizpildīti `normalizeExercise()` ielādes/importa brīdī — bez DB migrācijas.
+  Lauki, kas pievienoti pēc pirmās versijas, tiek aizpildīti `normalizeExercise()` / `normalizeLog()` ielādes/importa brīdī —
+  bez DB migrācijas. Turpat vecais tips "Subdivīzijas" kļūst par "Laika izjūta" (`RENAMED_CATEGORIES`).
   `description` = pastāvīgs vingrinājuma apraksts; `logs.note` = konkrētās dienas piezīme.
-- `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, hand: "L"|"R"|null, note: string|null, createdAt }`
+- `logs`: `{ id, exerciseId, date: "YYYY-MM-DD", time: "HH:MM", bpmFrom: int, bpmTo: int|null, hand: "L"|"R"|null, subdivisions: string[], technique: string|null, note: string|null, createdAt }`
   — viens temps → `bpmTo = null`; diapazons → `bpmFrom < bpmTo`. Datums/laiks ir lokālie (bez laika joslas).
   Vienā dienā vienam vingrinājumam drīkst būt vairāki ieraksti (piem., ar mainītu vadošo roku).
   `hand` = vadošā roka; ielogojot tā tiek ieteikta automātiski: pretējā šodienas pēdējai, citādi pēdējā lietotā.
   Vecākos ierakstos `hand` var nebūt (≡ null).
+  `subdivisions` = `"8th"`, `"triplet"`, `"16th"`, `"sextuplet"`; var būt vairākas vai neviena. `technique` = brīvs teksts
+  (noklusētie "Moeller", "Open-close"). Abi ir neobligāti un ielogojot tiek aizpildīti no vingrinājuma pēdējā ieraksta.
+  Progresā katrai subdivīziju kombinācijai ir sava līkne; notis/s = augšējais BPM × ātrākās subdivīzijas notis sitienā / 60.
 - `meta`: `{ key, value }` — `lastBackup` (epoch ms), `lastKit`, `lastCategory`.
 - Shēmas izmaiņām: palielini `DB_VERSION` + migrācija `onupgradeneeded`, un `BACKUP_SCHEMA` + imports vecākām kopijām.
 
 ## Rezerves kopijas
 - Eksports: JSON (`{ app: "drumnotes", schema, exportedAt, exercises, logs }`) caur iOS Share sheet → Files/iCloud.
-- Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts.
+- `schema` šobrīd ir 2 (pievienoti `subdivisions` un `technique`).
+- Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts. `schema` 1 kopijas joprojām der.
 - Sākuma ekrānā rādās atgādinājums, ja kopija nav veidota ≥ 14 dienas.
 
 ## Importēt no JSON
