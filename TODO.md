@@ -3,11 +3,11 @@
 ## Subdivīzija, tehnika un progress
 
 ### 1. Treniņa ieraksts: jauni lauki
-- [ ] **Subdivīzija:** astotdaļas, trioles, sešpadsmitdaļas, sekstoles. Neobligāta, var atzīmēt vairākas
+- [x] **Subdivīzija:** astotdaļas, trioles, sešpadsmitdaļas, sekstoles. Neobligāta, var atzīmēt vairākas
       (atsevišķas vērtības "jaukta" nav).
-- [ ] **Tehnika:** piemēram, Moeller vai open-close. Neobligāta, pieejama jebkuram vingrinājumam.
+- [x] **Tehnika:** piemēram, Moeller vai open-close. Neobligāta, pieejama jebkuram vingrinājumam.
       Glabājas treniņa ierakstā, nevis pie vingrinājuma.
-- [ ] Atsevišķu kategoriju "Tehnika" neveidot.
+- [x] Atsevišķu kategoriju "Tehnika" neveidot.
 
 ### 2. Progress
 - [ ] Rādīt progresu katrai subdivīzijai atsevišķi; vairāku subdivīziju kombinācija ir sava līkne.

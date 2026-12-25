@@ -294,7 +294,12 @@ textarea.text-input { resize: none; line-height: 1.35; }
 
 .field-label.split { display: flex; justify-content: space-between; }
 .field-label.split span + span { text-transform: none; letter-spacing: 0; }
-.form-card .form-row + .form-row { border-top: .5px solid var(--sep); }
+.form-card .form-row + .form-row, .style-panel + .form-row { border-top: .5px solid var(--sep); }
+.style-row { width: 100%; text-align: left; }
+.style-value { min-width: 0; color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.style-row[aria-expanded=true] .style-value { color: var(--accent); }
+.style-panel { padding: 4px 16px 16px; }
+.style-panel .chip:not(.on), .style-panel .text-input { background: var(--fill); }
 
 .inline-num {
     width: 96px;

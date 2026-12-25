@@ -17,7 +17,9 @@ const DEFAULT_CATEGORIES = ['Rudimenti', 'Laika izjūta', 'Ritmi', 'Dziesmas'];
 const RENAMED_CATEGORIES = { 'Subdivīzijas': 'Laika izjūta' };
 const SONG_CATEGORY = 'Dziesmas';
 const HANDLESS_CATEGORIES = ['Ritmi', 'Dziesmas'];
-const SUBDIVISIONS = ['8th', 'triplet', '16th', 'sextuplet'];
+const SUBDIVISION_LABELS = { '8th': '8d', triplet: 'trioles', '16th': '16d', sextuplet: 'sekstoles' };
+const SUBDIVISIONS = Object.keys(SUBDIVISION_LABELS);
+const DEFAULT_TECHNIQUES = ['Moeller', 'Open-close'];
 const CHART_RANGES = [[30, '1 mēn.'], [90, '3 mēn.'], [365, 'Gads'], [0, 'Viss']];
 
 const ICON = {
@@ -208,8 +210,11 @@ const logOrder = (a, b) => (b.date + b.time).localeCompare(a.date + a.time) || b
 const logsOf = id => state.logs.filter(l => l.exerciseId === id).sort(logOrder);
 const exById = id => state.exercises.find(e => e.id === id);
 
-function optionList(field, defaults) {
-    const extra = [...new Set(state.exercises.map(e => e[field]))].filter(v => !defaults.includes(v));
+const styleText = (subdivisions, technique) =>
+    [subdivisions.map(s => SUBDIVISION_LABELS[s]).join(' + '), technique].filter(Boolean).join(' · ');
+
+function optionList(field, defaults, items = state.exercises) {
+    const extra = [...new Set(items.map(e => e[field]))].filter(v => v && !defaults.includes(v));
     return [...defaults, ...extra.sort(collator.compare)];
 }
 
@@ -302,6 +307,10 @@ function renderDetail() {
     const max = logs.length ? Math.max(...logs.map(l => l.bpmTo ?? l.bpmFrom)) : '–';
     const days = new Set(logs.map(l => l.date)).size;
 
+    const logStyle = l => {
+        const text = styleText(l.subdivisions, l.technique);
+        return text && `<div class="row-sub">${esc(text)}</div>`;
+    };
     let history = '', day = null;
     for (const l of logs) {
         if (l.date !== day) {
@@ -309,7 +318,7 @@ function renderDetail() {
             day = l.date;
         }
         history += `<button class="row compact" data-action="edit-log" data-id="${l.id}">
-            <div class="row-main"><div class="row-title">${logLabel(l)}</div>${l.note ? `<div class="row-sub">${esc(l.note)}</div>` : ''}</div>
+            <div class="row-main"><div class="row-title">${logLabel(l)}</div>${logStyle(l)}${l.note ? `<div class="row-sub">${esc(l.note)}</div>` : ''}</div>
             <span class="row-time">${l.time}</span></button>`;
     }
     if (day) history += '</div>';
@@ -438,6 +447,9 @@ function openLogSheet(exId, logId = null) {
     let hand = !ex.usesHand ? editing?.hand ?? null
         : editing ? editing.hand ?? null : todayHand ? OTHER_HAND[todayHand] : history[0]?.hand ?? null;
 
+    let subdivisions = src?.subdivisions ?? [];
+    const techniques = optionList('technique', DEFAULT_TECHNIQUES, state.logs);
+
     openSheet(`
         <div class="sheet-head">
             <button class="link" data-close>Atcelt</button>
@@ -459,10 +471,20 @@ function openLogSheet(exId, logId = null) {
             ? `<span>${targetLabel(ex.category)}: ${ex.targetBpm}</span>` : ''}</div>
         ${stepper('from', from)}
         <div id="to-wrap" ${isRange ? '' : 'hidden'}><div class="field-label">Līdz</div>${stepper('to', to)}</div>
-        <div class="card form-card"><div class="form-row"><span>Datums</span><span class="dt">
-            <input type="date" id="f-date" value="${editing?.date ?? t}" max="${t}">
-            <input type="time" id="f-time" value="${editing?.time ?? timeStr(now)}">
-        </span></div></div>
+        <div class="card form-card">
+            <button type="button" class="form-row style-row" id="style-toggle" aria-expanded="false">
+                <span>Subdivīzija, tehnika</span><span class="style-value" id="style-value"></span></button>
+            <div class="style-panel" id="style-panel" hidden>
+                <div class="chips" id="subdivisions">${SUBDIVISIONS.map(s =>
+                    `<button type="button" class="chip${subdivisions.includes(s) ? ' on' : ''}" data-value="${s}">${SUBDIVISION_LABELS[s]}</button>`).join('')}</div>
+                <div class="field-label">Tehnika</div>
+                ${chipGroup('technique', techniques, src?.technique, 'Tehnikas nosaukums')}
+            </div>
+            <div class="form-row"><span>Datums</span><span class="dt">
+                <input type="date" id="f-date" value="${editing?.date ?? t}" max="${t}">
+                <input type="time" id="f-time" value="${editing?.time ?? timeStr(now)}">
+            </span></div>
+        </div>
         <input class="text-input" id="f-note" placeholder="Dienas piezīme" maxlength="500" enterkeyhint="done" value="${esc(editing?.note ?? '')}">
         <button class="primary" id="f-save">${editing ? 'Saglabāt izmaiņas' : 'Saglabāt'}</button>
         ${editing ? '<button class="danger-btn" id="f-delete">Dzēst ierakstu</button>' : ''}
@@ -488,6 +510,25 @@ function openLogSheet(exId, logId = null) {
             const input = $('input', b.parentElement);
             input.value = clampBpm((parseInt(input.value, 10) || 60) + Number(b.dataset.step));
         });
+
+        const showStyle = () => {
+            $('#style-value', sheet).textContent = styleText(subdivisions, technique.get()) || '—';
+        };
+        const technique = bindChipGroup(sheet, 'technique', src?.technique ?? null, showStyle, true);
+        technique.input.onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
+        showStyle();
+        $('#style-toggle', sheet).onclick = e => {
+            const panel = $('#style-panel', sheet);
+            panel.hidden = !panel.hidden;
+            e.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+        };
+        $('#subdivisions', sheet).onclick = e => {
+            const b = e.target.closest('.chip');
+            if (!b) return;
+            b.classList.toggle('on');
+            subdivisions = SUBDIVISIONS.filter(s => $(`#subdivisions [data-value="${s}"]`, sheet).classList.contains('on'));
+            showStyle();
+        };
         $('#f-note', sheet).onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 
         $('#f-save', sheet).onclick = async () => {
@@ -504,8 +545,8 @@ function openLogSheet(exId, logId = null) {
                 bpmFrom,
                 bpmTo,
                 hand,
-                subdivisions: editing?.subdivisions ?? [],
-                technique: editing?.technique ?? null,
+                subdivisions,
+                technique: techniques.find(x => nameKey(x) === nameKey(technique.get())) ?? (technique.get() || null),
                 note: note || null,
                 createdAt: editing?.createdAt ?? Date.now(),
             };
@@ -531,17 +572,24 @@ const chipGroup = (id, options, selected, placeholder) => `
     </div>
     <input class="text-input" id="${id}-new" placeholder="${placeholder}" autocomplete="off" enterkeyhint="done" hidden>`;
 
-function bindChipGroup(sheet, id, initial, onChange) {
+function bindChipGroup(sheet, id, initial, onChange, optional = false) {
     const chips = $(`#${id}`, sheet), input = $(`#${id}-new`, sheet);
     let value = initial;
     chips.onclick = e => {
         const b = e.target.closest('.chip');
         if (!b) return;
         const adding = b.hasAttribute('data-add');
+        if (!adding) input.value = '';
+        if (optional && b.classList.contains('on')) {
+            b.classList.remove('on');
+            value = null;
+            return onChange?.(value);
+        }
         chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === b && !adding));
         value = adding ? null : b.dataset.value;
         input.hidden = !adding;
-        if (adding) input.focus(); else onChange?.(value);
+        if (adding) input.focus();
+        if (!adding || optional) onChange?.(value);
     };
     input.oninput = () => onChange?.(input.value.trim());
     return { get: () => value ?? input.value.trim(), input };
