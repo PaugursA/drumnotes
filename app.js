@@ -18,6 +18,7 @@ const RENAMED_CATEGORIES = { 'Subdivīzijas': 'Laika izjūta' };
 const SONG_CATEGORY = 'Dziesmas';
 const HANDLESS_CATEGORIES = ['Ritmi', 'Dziesmas'];
 const SUBDIVISION_LABELS = { '8th': '8d', triplet: 'trioles', '16th': '16d', sextuplet: 'sekstoles' };
+const NOTES_PER_BEAT = { '8th': 2, triplet: 3, '16th': 4, sextuplet: 6 };
 const SUBDIVISIONS = Object.keys(SUBDIVISION_LABELS);
 const DEFAULT_TECHNIQUES = ['Moeller', 'Open-close'];
 const CHART_RANGES = [[30, '1 mēn.'], [90, '3 mēn.'], [365, 'Gads'], [0, 'Viss']];
@@ -77,6 +78,9 @@ const dbPut = (store, value) => tx([store], t => t.objectStore(store).put(value)
 const state = { exercises: [], logs: [], meta: {} };
 let detailId = null;
 let chartRange = 90;
+let chartStyle = null;
+let detailTechnique = null;
+let homeTechnique = null;
 let persisted = false;
 
 const currentCategory = c => RENAMED_CATEGORIES[c] ?? c;
@@ -204,6 +208,7 @@ function historyDay(s) {
     return cap(d.getFullYear() === new Date().getFullYear() ? fmtDay.format(d) : fmtDayYear.format(d));
 }
 
+const topBpm = l => l.bpmTo ?? l.bpmFrom;
 const bpmText = l => l.bpmTo != null ? `${l.bpmFrom}–${l.bpmTo}` : String(l.bpmFrom);
 const logLabel = (l, target = null) => `${l.hand ? `${l.hand} · ` : ''}${bpmText(l)}${target ? ` / ${target}` : ''} bpm`;
 const logOrder = (a, b) => (b.date + b.time).localeCompare(a.date + a.time) || b.createdAt - a.createdAt;
@@ -212,6 +217,21 @@ const exById = id => state.exercises.find(e => e.id === id);
 
 const styleText = (subdivisions, technique) =>
     [subdivisions.map(s => SUBDIVISION_LABELS[s]).join(' + '), technique].filter(Boolean).join(' · ');
+
+const fmtNps = new Intl.NumberFormat('lv', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function npsText(bpm, subdivisions) {
+    if (!subdivisions.length) return '';
+    return `${fmtNps.format(bpm * Math.max(...subdivisions.map(s => NOTES_PER_BEAT[s])) / 60)} notis/s`;
+}
+
+const techniquesOf = logs => [...new Set(logs.map(l => l.technique).filter(Boolean))].sort(collator.compare);
+
+const filterChips = (action, options, selected) => `<div class="chips filter">${options.map(([value, label]) =>
+    `<button class="chip${value === selected ? ' on' : ''}" data-action="${action}" data-value="${esc(value)}">${esc(label)}</button>`).join('')}</div>`;
+
+const techniqueChips = (action, techniques, selected) =>
+    filterChips(action, [['', 'Visas tehnikas'], ...techniques.map(x => [x, x])], selected ?? '');
 
 function optionList(field, defaults, items = state.exercises) {
     const extra = [...new Set(items.map(e => e[field]))].filter(v => v && !defaults.includes(v));
@@ -253,8 +273,15 @@ function renderHome() {
         html += `<div class="empty"><p>Vēl nav neviena vingrinājuma.</p>
             <button class="primary" data-action="add-exercise">Pievienot vingrinājumu</button></div>`;
     }
+    const activeIds = new Set(active.map(e => e.id));
+    const techniques = techniquesOf(state.logs.filter(l => activeIds.has(l.exerciseId)));
+    if (!techniques.includes(homeTechnique)) homeTechnique = null;
+    if (techniques.length) html += techniqueChips('home-technique', techniques, homeTechnique);
+    const matching = homeTechnique && new Set(state.logs.filter(l => l.technique === homeTechnique).map(l => l.exerciseId));
+    const shown = matching ? active.filter(e => matching.has(e.id)) : active;
+
     for (const category of optionList('category', DEFAULT_CATEGORIES)) {
-        const items = active.filter(e => e.category === category).sort((a, b) => collator.compare(a.name, b.name));
+        const items = shown.filter(e => e.category === category).sort((a, b) => collator.compare(a.name, b.name));
         if (!items.length) continue;
         html += `<div class="group-title">${esc(category)}</div><div class="card">${items.map(e => homeRow(e, t)).join('')}</div>`;
     }
@@ -289,6 +316,8 @@ function backupBanner() {
 
 function openDetail(id) {
     detailId = id;
+    chartStyle = null;
+    detailTechnique = homeTechnique;
     renderDetail();
     const el = $('#detail');
     el.scrollTop = 0;
@@ -304,11 +333,11 @@ function renderDetail() {
     const ex = exById(detailId);
     if (!ex) return closeDetail();
     const logs = logsOf(ex.id);
-    const max = logs.length ? Math.max(...logs.map(l => l.bpmTo ?? l.bpmFrom)) : '–';
+    const max = logs.length ? Math.max(...logs.map(topBpm)) : '–';
     const days = new Set(logs.map(l => l.date)).size;
 
     const logStyle = l => {
-        const text = styleText(l.subdivisions, l.technique);
+        const text = [styleText(l.subdivisions, l.technique), npsText(topBpm(l), l.subdivisions)].filter(Boolean).join(' · ');
         return text && `<div class="row-sub">${esc(text)}</div>`;
     };
     let history = '', day = null;
@@ -322,9 +351,6 @@ function renderDetail() {
             <span class="row-time">${l.time}</span></button>`;
     }
     if (day) history += '</div>';
-
-    const ranges = CHART_RANGES.map(([d, label]) =>
-        `<button data-action="chart-range" data-days="${d}" class="${d === chartRange ? 'on' : ''}">${label}</button>`).join('');
 
     $('#detail').innerHTML = `
         <div class="topbar">
@@ -340,8 +366,33 @@ function renderDetail() {
         </div>
         <div class="pad"><button class="primary" data-action="log" data-id="${ex.id}">Ielogot</button></div>
         <div class="group-title">Temps</div>
-        <div class="card chart-card"><div class="segmented">${ranges}</div>${chartSvg(logs, chartRange, ex.targetBpm)}</div>
+        <div class="card chart-card">${progressCard(logs, ex.targetBpm)}</div>
         ${history || '<p class="muted">Vēl nav ierakstu.</p>'}`;
+}
+
+function progressCard(logs, target) {
+    /*
+        Tempos of different subdivisions are not comparable, so each combination gets its own curve, one at a time.
+    */
+    const styleKey = l => l.subdivisions.join('+');
+    const techniques = techniquesOf(logs);
+    if (!techniques.includes(detailTechnique)) detailTechnique = null;
+    const pool = detailTechnique ? logs.filter(l => l.technique === detailTechnique) : logs;
+    const styles = new Map(pool.map(l => [styleKey(l), l.subdivisions]));
+    if (!styles.has(chartStyle)) chartStyle = pool.length ? styleKey(pool[0]) : null;
+    const shown = pool.filter(l => styleKey(l) === chartStyle);
+    const subdivisions = styles.get(chartStyle) ?? [];
+
+    const ranges = CHART_RANGES.map(([d, label]) =>
+        `<button data-action="chart-range" data-days="${d}" class="${d === chartRange ? 'on' : ''}">${label}</button>`).join('');
+    const styleOptions = [...styles].map(([key, subs]) => [key, styleText(subs, null) || 'Bez subdivīzijas']);
+    const best = shown.length ? Math.max(...shown.map(topBpm)) : 0;
+    const summary = subdivisions.length
+        ? `<div class="chart-summary">${styleText(subdivisions, null)} · maks. ${best} bpm · ${npsText(best, subdivisions)}</div>` : '';
+
+    return `${techniques.length ? techniqueChips('detail-technique', techniques, detailTechnique) : ''}
+        ${styles.size > 1 ? filterChips('chart-style', styleOptions, chartStyle) : ''}
+        <div class="segmented">${ranges}</div>${summary}${chartSvg(shown, chartRange, target)}`;
 }
 
 function niceStep(span) {
@@ -358,7 +409,7 @@ function chartSvg(logs, rangeDays, target) {
     const byDay = new Map();
     for (const l of logs) {
         if (start && l.date < start) continue;
-        const hi = l.bpmTo ?? l.bpmFrom;
+        const hi = topBpm(l);
         const d = byDay.get(l.date);
         byDay.set(l.date, d ? { lo: Math.min(d.lo, l.bpmFrom), hi: Math.max(d.hi, hi) } : { lo: l.bpmFrom, hi });
     }
@@ -894,6 +945,9 @@ const actions = {
     'export': exportData,
     'reload': () => location.reload(),
     'import-json': openJsonSheet,
+    'home-technique': (_, el) => { homeTechnique = el.dataset.value || null; renderHome(); },
+    'detail-technique': (_, el) => { detailTechnique = el.dataset.value || null; chartStyle = null; renderDetail(); },
+    'chart-style': (_, el) => { chartStyle = el.dataset.value; renderDetail(); },
     'chart-range': (_, el) => { chartRange = Number(el.dataset.days); renderDetail(); },
 };
 

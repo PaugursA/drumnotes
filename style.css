@@ -280,6 +280,10 @@ textarea.text-input { resize: none; line-height: 1.35; }
 .chip.on { background: var(--accent); color: #fff; }
 .chip.add { color: var(--accent); }
 .chips + .text-input { margin-top: 10px; }
+.chips.filter .chip { padding: 6px 12px; font-size: 14px; }
+#home .chips.filter { padding: 14px 16px 0; }
+.chart-card .chips.filter { margin-bottom: 10px; }
+.chart-card .chip:not(.on) { background: var(--fill); }
 
 .tag {
     margin-left: 8px;
@@ -443,6 +447,7 @@ textarea.text-input { resize: none; line-height: 1.35; }
 .chart .target { stroke: var(--sub); stroke-width: 1; stroke-dasharray: 4 3; }
 .chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .dot { fill: var(--accent); }
+.chart-summary { margin: 12px 4px 0; color: var(--sub); font-size: 15px; }
 .chart-empty { color: var(--sub); text-align: center; padding: 56px 0; font-size: 15px; }
 
 /*======================================================================================================================

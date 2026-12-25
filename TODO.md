@@ -10,9 +10,9 @@
 - [x] Atsevišķu kategoriju "Tehnika" neveidot.
 
 ### 2. Progress
-- [ ] Rādīt progresu katrai subdivīzijai atsevišķi; vairāku subdivīziju kombinācija ir sava līkne.
-- [ ] Ļaut filtrēt vingrinājumus un progresu pēc tehnikas.
-- [ ] Rādīt notis sekundē: BPM × notis sitienā / 60. Ja atzīmētas vairākas, rēķināt pēc ātrākās.
+- [x] Rādīt progresu katrai subdivīzijai atsevišķi; vairāku subdivīziju kombinācija ir sava līkne.
+- [x] Ļaut filtrēt vingrinājumus un progresu pēc tehnikas.
+- [x] Rādīt notis sekundē: BPM × notis sitienā / 60. Ja atzīmētas vairākas, rēķināt pēc ātrākās.
       Ja subdivīzija nav norādīta, nerādīt.
 
 ### 3. Kategorijas un vingrinājumi
