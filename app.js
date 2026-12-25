@@ -5,8 +5,11 @@
 //======================================================================================================================
 
 const DB_NAME = 'drumnotes';
-const DB_VERSION = 1;
-const BACKUP_SCHEMA = 2;
+const DB_VERSION = 2;
+const BACKUP_SCHEMA = 3;
+const IMAGE_MAX_SIDE = 1600;
+const IMAGE_QUALITY = 0.85;
+const IMAGE_DATA_PREFIX = 'data:image/jpeg;base64,';
 const BPM_MIN = 10;
 const BPM_MAX = 400;
 const BPM_STEP = 5;
@@ -37,13 +40,19 @@ let db;
 function openDb() {
     return new Promise((resolve, reject) => {
         const req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
+        req.onupgradeneeded = e => {
             const d = req.result;
-            d.createObjectStore('exercises', { keyPath: 'id' });
-            d.createObjectStore('logs', { keyPath: 'id' }).createIndex('exerciseId', 'exerciseId');
-            d.createObjectStore('meta', { keyPath: 'key' });
+            if (e.oldVersion < 1) {
+                d.createObjectStore('exercises', { keyPath: 'id' });
+                d.createObjectStore('logs', { keyPath: 'id' }).createIndex('exerciseId', 'exerciseId');
+                d.createObjectStore('meta', { keyPath: 'key' });
+            }
+            if (e.oldVersion < 2) d.createObjectStore('images', { keyPath: 'id' }).createIndex('exerciseId', 'exerciseId');
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+            req.result.onversionchange = () => req.result.close();
+            resolve(req.result);
+        };
         req.onerror = () => reject(req.error);
     });
 }
@@ -57,12 +66,20 @@ function tx(stores, fn) {
     });
 }
 
-function getAll(store) {
+function read(store, query) {
     return new Promise((resolve, reject) => {
-        const req = db.transaction(store).objectStore(store).getAll();
+        const req = query(db.transaction(store).objectStore(store));
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
     });
+}
+
+const getAll = store => read(store, s => s.getAll());
+const imageOf = async exerciseId => (await read('images', s => s.index('exerciseId').getAll(exerciseId)))[0]?.blob ?? null;
+
+function deleteImages(t, exerciseId) {
+    const images = t.objectStore('images');
+    images.index('exerciseId').getAllKeys(exerciseId).onsuccess = e => e.target.result.forEach(k => images.delete(k));
 }
 
 const dbPut = (store, value) => tx([store], t => t.objectStore(store).put(value));
@@ -72,8 +89,8 @@ const dbPut = (store, value) => tx([store], t => t.objectStore(store).put(value)
 //======================================================================================================================
 
 /*
-    The whole dataset is small (years of daily logs stay well under a megabyte), so it lives in memory and every
-    change is written through to IndexedDB.
+    Everything except images is small (years of daily logs stay well under a megabyte), so it lives in memory and
+    every change is written through to IndexedDB. Images are read only when an exercise is opened.
 */
 const state = { exercises: [], logs: [], meta: {} };
 let detailId = null;
@@ -81,6 +98,8 @@ let chartRange = 90;
 let chartStyle = null;
 let detailTechnique = null;
 let homeTechnique = null;
+let detailImageUrl = null;
+let backupImages = null;
 let persisted = false;
 
 const currentCategory = c => RENAMED_CATEGORIES[c] ?? c;
@@ -111,8 +130,16 @@ function upsert(list, item) {
     if (i < 0) list.push(item); else list[i] = item;
 }
 
-async function saveExercise(ex) {
-    await dbPut('exercises', ex);
+async function saveExercise(ex, image) {
+    /*
+        image: undefined keeps the current one, null removes it, a Blob replaces it.
+    */
+    await tx(['exercises', 'images'], t => {
+        t.objectStore('exercises').put(ex);
+        if (image === undefined) return;
+        deleteImages(t, ex.id);
+        if (image) t.objectStore('images').put({ id: crypto.randomUUID(), exerciseId: ex.id, blob: image, createdAt: Date.now() });
+    });
     upsert(state.exercises, ex);
 }
 
@@ -133,8 +160,9 @@ async function removeLog(id) {
 
 async function removeExercise(id) {
     const logIds = state.logs.filter(l => l.exerciseId === id).map(l => l.id);
-    await tx(['exercises', 'logs'], t => {
+    await tx(['exercises', 'logs', 'images'], t => {
         t.objectStore('exercises').delete(id);
+        deleteImages(t, id);
         const logs = t.objectStore('logs');
         logIds.forEach(i => logs.delete(i));
     });
@@ -142,11 +170,13 @@ async function removeExercise(id) {
     state.logs = state.logs.filter(l => l.exerciseId !== id);
 }
 
-async function replaceAll(exercises, logs) {
-    await tx(['exercises', 'logs'], t => {
-        const e = t.objectStore('exercises'), l = t.objectStore('logs');
+async function replaceAll(exercises, logs, images) {
+    await tx(['exercises', 'logs', 'images'], t => {
+        const e = t.objectStore('exercises'), l = t.objectStore('logs'), i = t.objectStore('images');
         e.clear();
         l.clear();
+        i.clear();
+        images.forEach(x => i.put(x));
         exercises.forEach(x => e.put(x));
         logs.forEach(x => l.put(x));
     });
@@ -240,6 +270,36 @@ function optionList(field, defaults, items = state.exercises) {
 
 const targetLabel = category => category === SONG_CATEGORY ? 'Oriģinālais temps' : 'Mērķa temps';
 
+async function shrinkImage(file) {
+    const url = URL.createObjectURL(file);
+    try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff'; // JPEG has no alpha: transparent areas would turn black
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return await new Promise((resolve, reject) =>
+            canvas.toBlob(b => b ? resolve(b) : reject(Error('toBlob')), 'image/jpeg', IMAGE_QUALITY));
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+const blobToDataUrl = blob => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+});
+
+const dataUrlToBlob = async url => (await fetch(url)).blob();
+
 let toastTimer;
 
 function toast(msg) {
@@ -307,7 +367,7 @@ function backupBanner() {
     const days = last ? Math.floor((Date.now() - last) / DAY_MS) : null;
     if (days !== null && days < BACKUP_REMIND_DAYS) return '';
     const text = days === null ? 'Rezerves kopija vēl nav veidota' : `Pēdējā rezerves kopija pirms ${days} d.`;
-    return `<button class="banner" data-action="export">${text}<span>Eksportēt</span></button>`;
+    return `<button class="banner" data-action="settings">${text}<span>Eksportēt</span></button>`;
 }
 
 //======================================================================================================================
@@ -318,10 +378,41 @@ function openDetail(id) {
     detailId = id;
     chartStyle = null;
     detailTechnique = homeTechnique;
+    setDetailImage(null);
     renderDetail();
+    loadDetailImage();
     const el = $('#detail');
     el.scrollTop = 0;
     el.classList.add('open');
+}
+
+function setDetailImage(blob) {
+    if (detailImageUrl) URL.revokeObjectURL(detailImageUrl);
+    detailImageUrl = blob && URL.createObjectURL(blob);
+}
+
+async function loadDetailImage() {
+    const id = detailId;
+    const blob = await imageOf(id);
+    if (id !== detailId || (!blob && !detailImageUrl)) return;
+    setDetailImage(blob);
+    renderDetail();
+}
+
+function openViewer() {
+    const viewer = document.createElement('div');
+    viewer.className = 'viewer';
+    viewer.innerHTML = `<div class="viewer-scroll"><img src="${detailImageUrl}" alt=""></div>
+        <button class="viewer-close">Aizvērt</button>`;
+    $('img', viewer).onclick = e => {
+        const box = $('.viewer-scroll', viewer), rect = e.target.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width, y = (e.clientY - rect.top) / rect.height;
+        viewer.classList.toggle('zoomed');
+        box.scrollLeft = x * box.scrollWidth - box.clientWidth / 2;
+        box.scrollTop = y * box.scrollHeight - box.clientHeight / 2;
+    };
+    $('.viewer-close', viewer).onclick = () => viewer.remove();
+    document.body.append(viewer);
 }
 
 function closeDetail() {
@@ -359,6 +450,7 @@ function renderDetail() {
         </div>
         <div class="large-title"><h1>${esc(ex.name)}</h1><div class="subtitle">${esc(ex.category)} · ${esc(ex.kit)}${ex.archived ? ' · arhivēts' : ''}</div></div>
         <button class="desc desc-btn${ex.description ? '' : ' empty'}" data-action="edit-desc" data-id="${ex.id}">${ex.description ? esc(ex.description) : '+ Pievienot aprakstu'}</button>
+        ${detailImageUrl ? `<button class="detail-image" data-action="view-image" aria-label="Atvērt attēlu"><img src="${detailImageUrl}" alt=""></button>` : ''}
         <div class="stats">
             <div class="stat"><div class="stat-val">${days}</div><div class="stat-lbl">dienas</div></div>
             <div class="stat"><div class="stat-val">${max}${ex.targetBpm ? `<small> / ${ex.targetBpm}</small>` : ''}</div><div class="stat-lbl">maks. bpm</div></div>
@@ -664,6 +756,8 @@ function openExerciseSheet(exId = null, focusDesc = false) {
             <div class="row-title">Importēt no JSON</div></div></button></div>`}
         <input class="text-input" id="ex-name" placeholder="Nosaukums" autocomplete="off" enterkeyhint="done" value="${esc(ex?.name ?? '')}">
         <textarea class="text-input" id="ex-desc" rows="4" placeholder="Apraksts — kas tas par vingrinājumu (nav obligāts)">${esc(ex?.description ?? '')}</textarea>
+        <input type="file" id="ex-image-file" accept="image/*" hidden>
+        <div class="image-field" id="ex-image"></div>
         <div class="field-label">Tips</div>
         ${chipGroup('cat', categories, category, 'Tipa nosaukums')}
         <div class="field-label">Nepieciešamais komplekts</div>
@@ -678,6 +772,32 @@ function openExerciseSheet(exId = null, focusDesc = false) {
         ${ex ? `<button class="danger-btn" id="ex-archive">${ex.archived ? 'Atjaunot no arhīva' : 'Arhivēt'}</button>` : ''}
     `, sheet => {
         const name = $('#ex-name', sheet), target = $('#ex-target', sheet), handSwitch = $('#ex-hand', sheet);
+        const imageFile = $('#ex-image-file', sheet), imageField = $('#ex-image', sheet);
+        let image;
+
+        const showImage = blob => {
+            imageField.innerHTML = blob
+                ? `<img alt=""><div class="row-actions"><button type="button" data-pick>Mainīt attēlu</button>
+                   <button type="button" class="danger" data-clear>Noņemt</button></div>`
+                : '<button type="button" class="link" data-pick>+ Pievienot attēlu</button>';
+            if (!blob) return;
+            const img = $('img', imageField);
+            img.onload = () => URL.revokeObjectURL(img.src);
+            img.src = URL.createObjectURL(blob);
+        };
+        showImage(null);
+        if (ex) imageOf(ex.id).then(blob => { if (blob && image === undefined) showImage(blob); });
+        imageField.onclick = e => {
+            if (e.target.closest('[data-pick]')) imageFile.click();
+            if (e.target.closest('[data-clear]')) showImage(image = null);
+        };
+        imageFile.onchange = async () => {
+            const file = imageFile.files[0];
+            imageFile.value = '';
+            if (!file) return;
+            try { showImage(image = await shrinkImage(file)); } catch { toast('Neizdevās nolasīt attēlu'); }
+        };
+
         let handTouched = !!ex;
         handSwitch.onchange = () => { handTouched = true; };
 
@@ -707,7 +827,8 @@ function openExerciseSheet(exId = null, focusDesc = false) {
                 usesHand: handSwitch.checked,
                 archived: ex?.archived ?? false,
                 createdAt: ex?.createdAt ?? Date.now(),
-            });
+            }, image);
+            if (ex && detailId === ex.id) loadDetailImage();
             await setMeta('lastCategory', c);
             await setMeta('lastKit', k);
             closeSheet();
@@ -733,6 +854,7 @@ function openExerciseSheet(exId = null, focusDesc = false) {
 }
 
 function openSettingsSheet() {
+    prepareBackupImages();
     const last = state.meta.lastBackup;
     const archived = state.exercises.filter(e => e.archived).sort((a, b) => collator.compare(a.name, b.name));
 
@@ -784,12 +906,25 @@ function openSettingsSheet() {
 //                                                       BACKUP
 //======================================================================================================================
 
+async function prepareBackupImages() {
+    backupImages = null;
+    try {
+        backupImages = await Promise.all((await getAll('images')).map(async ({ blob, ...rest }) =>
+            ({ ...rest, data: await blobToDataUrl(blob) })));
+    } catch (err) {
+        toast(`Neizdevās sagatavot attēlus: ${err.message}`);
+    }
+}
+
 function exportData() {
     /*
         Not async up to navigator.share(): iOS rejects share() unless it runs in the same task as the tap.
+        That is why the images are read beforehand, when the data sheet opens.
     */
+    if (!backupImages) return toast('Attēli vēl tiek sagatavoti, mēģini vēlreiz');
     const data = { app: 'drumnotes', schema: BACKUP_SCHEMA, exportedAt: new Date().toISOString(),
-                   exercises: state.exercises, logs: state.logs };
+                   exercises: state.exercises, logs: state.logs,
+                   images: backupImages.filter(i => exById(i.exerciseId)) };
     const now = new Date();
     const name = `drumnotes-${dateStr(now)}-${timeStr(now).replace(':', '')}.json`;
     const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
@@ -825,19 +960,26 @@ function validBackup(d) {
             && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo))
             && [undefined, null, 'L', 'R'].includes(l.hand)
             && (l.subdivisions === undefined || (Array.isArray(l.subdivisions) && l.subdivisions.every(s => SUBDIVISIONS.includes(s))))
-            && (l.technique == null || typeof l.technique === 'string'));
+            && (l.technique == null || typeof l.technique === 'string'))
+        && (d.images === undefined || (Array.isArray(d.images) && d.images.every(i => typeof i.id === 'string'
+            && typeof i.exerciseId === 'string' && typeof i.data === 'string' && i.data.startsWith(IMAGE_DATA_PREFIX))));
 }
 
 async function importFile(file) {
     let data;
     try { data = JSON.parse(await file.text()); } catch { return toast('Nevar nolasīt failu'); }
     if (!validBackup(data)) return toast('Fails nav derīga rezerves kopija');
+    let images;
+    try {
+        images = await Promise.all((data.images ?? []).map(async ({ data: url, ...rest }) => ({ ...rest, blob: await dataUrlToBlob(url) })));
+    } catch { return toast('Kopijā ir bojāts attēls'); }
+    const imageCount = await read('images', s => s.count());
 
     const when = data.exportedAt ? fmtStamp.format(new Date(data.exportedAt)) : 'nezināma datuma';
-    if (!confirm(`Aizstāt pašreizējos datus (${state.exercises.length} vingr., ${state.logs.length} ier.) `
-               + `ar kopiju no ${when} (${data.exercises.length} vingr., ${data.logs.length} ier.)?`)) return;
+    if (!confirm(`Aizstāt pašreizējos datus (${state.exercises.length} vingr., ${state.logs.length} ier., ${imageCount} att.) `
+               + `ar kopiju no ${when} (${data.exercises.length} vingr., ${data.logs.length} ier., ${images.length} att.)?`)) return;
 
-    await replaceAll(data.exercises.map(normalizeExercise), data.logs.map(normalizeLog));
+    await replaceAll(data.exercises.map(normalizeExercise), data.logs.map(normalizeLog), images);
     closeSheet();
     closeDetail();
     render();
@@ -942,6 +1084,7 @@ const actions = {
     'add-exercise': () => openExerciseSheet(),
     'edit-exercise': id => openExerciseSheet(id),
     'edit-desc': id => openExerciseSheet(id, true),
+    'view-image': openViewer,
     'settings': openSettingsSheet,
     'export': exportData,
     'reload': () => location.reload(),

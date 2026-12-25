@@ -10,14 +10,14 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
 ## Arhitektūra
 - Vanilla JS, bez build soļa un bez atkarībām: `index.html`, `style.css`, `app.js`, `sw.js`, `manifest.webmanifest`, `icons/`.
 - Krātuve: tīrs IndexedDB (Dexie apzināti netiek lietots — datu apjoms ir niecīgs, plāns wrapper pietiek).
-  Visi dati tiek ielādēti atmiņā startā, izmaiņas tiek rakstītas cauri uz IndexedDB.
+  Visi dati, izņemot attēlus, tiek ielādēti atmiņā startā, izmaiņas tiek rakstītas cauri uz IndexedDB.
 - `navigator.storage.persist()` tiek izsaukts startā. Sākuma ekrānā instalētai PWA neattiecas Safari 7 dienu dzēšana,
   taču rezerves kopija tik un tā ir obligāta.
 - Service Worker: network-first ar 2 s timeout (`cache: 'no-cache'`, lai apietu GitHub Pages 10 min kešu).
   Ar internetu katra atvēršana ielādē jaunāko deploy; kešs ir tikai bezsaistes rezerve. Versijas numurs nav
   jāmaina. Jauns fails jāpievieno `ASSETS` sarakstam `sw.js`.
 
-## Datu modelis (IndexedDB `drumnotes`, v1)
+## Datu modelis (IndexedDB `drumnotes`, v2)
 - `exercises`: `{ id, name, category, kit, description: string|null, targetBpm: int|null, usesHand: bool, archived: bool, createdAt }`
   — `category` = tips (noklusētie "Rudimenti", "Laika izjūta", "Ritmi", "Dziesmas"; var pievienot citus), pēc tā
   grupēts galvenais saraksts. `kit` = minimālais nepieciešamais komplekts ("Pad", "Bungas", ...), rādīts kā tags.
@@ -34,13 +34,18 @@ Lapai jābūt vienkāršai; jaunas funkcijas nedrīkst pagarināt galveno ielogo
   `subdivisions` = `"8th"`, `"triplet"`, `"16th"`, `"sextuplet"`; var būt vairākas vai neviena. `technique` = brīvs teksts
   (noklusētie "Moeller", "Open-close"). Abi ir neobligāti un ielogojot tiek aizpildīti no vingrinājuma pēdējā ieraksta.
   Progresā katrai subdivīziju kombinācijai ir sava līkne; notis/s = augšējais BPM × ātrākās subdivīzijas notis sitienā / 60.
+- `images` (no v2): `{ id, exerciseId, blob, createdAt }` — JPEG, garākā mala līdz 1600 px, oriģinālu neglabā.
+  UI pieļauj vienu attēlu vingrinājumam. Ielādē tikai, atverot vingrinājumu, un kopijai, atverot logu "Dati".
 - `meta`: `{ key, value }` — `lastBackup` (epoch ms), `lastKit`, `lastCategory`.
 - Shēmas izmaiņām: palielini `DB_VERSION` + migrācija `onupgradeneeded`, un `BACKUP_SCHEMA` + imports vecākām kopijām.
 
 ## Rezerves kopijas
-- Eksports: JSON (`{ app: "drumnotes", schema, exportedAt, exercises, logs }`) caur iOS Share sheet → Files/iCloud.
-- `schema` šobrīd ir 2 (pievienoti `subdivisions` un `technique`).
-- Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts. `schema` 1 kopijas joprojām der.
+- Eksports: JSON (`{ app: "drumnotes", schema, exportedAt, exercises, logs, images }`) caur iOS Share sheet → Files/iCloud.
+- `schema` šobrīd ir 3 (2: `subdivisions` un `technique`; 3: `images` ar base64 laukā `data`).
+- iOS `navigator.share()` jāizsauc uzreiz pēc pieskāriena, tāpēc attēlus sagatavo jau, atverot logu "Dati"; atgādinājums
+  sākuma ekrānā atver šo logu, nevis eksportē uzreiz.
+- Imports: aizstāj visus datus (ar apstiprinājumu), fails tiek validēts. Vecākas `schema` kopijas joprojām der,
+  bet kopija bez attēliem izdzēš esošos (skaits redzams apstiprinājumā).
 - Sākuma ekrānā rādās atgādinājums, ja kopija nav veidota ≥ 14 dienas.
 
 ## Importēt no JSON
