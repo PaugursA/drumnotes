@@ -1,5 +1,47 @@
 # TODO
 
+## Subdivīzija, tehnika un progress
+
+### 1. Treniņa ieraksts: jauni lauki
+- [ ] **Subdivīzija:** astotdaļas, trioles, sešpadsmitdaļas, sekstoles. Neobligāta, var atzīmēt vairākas
+      (atsevišķas vērtības "jaukta" nav).
+- [ ] **Tehnika:** piemēram, Moeller vai open-close. Neobligāta, pieejama jebkuram vingrinājumam.
+      Glabājas treniņa ierakstā, nevis pie vingrinājuma.
+- [ ] Atsevišķu kategoriju "Tehnika" neveidot.
+
+### 2. Progress
+- [ ] Rādīt progresu katrai subdivīzijai atsevišķi; vairāku subdivīziju kombinācija ir sava līkne.
+- [ ] Ļaut filtrēt vingrinājumus un progresu pēc tehnikas.
+- [ ] Rādīt notis sekundē: BPM × notis sitienā / 60. Ja atzīmētas vairākas, rēķināt pēc ātrākās.
+      Ja subdivīzija nav norādīta, nerādīt.
+
+### 3. Kategorijas un vingrinājumi
+- [x] Pārsaukt kategoriju "Subdivīzijas" par "Laika izjūta", arī telefonā jau esošajos datos un `meta.lastCategory`.
+- [ ] Pārsaukt "Off-beat (16d)" par "Off-beat" un aprakstā iekļaut abus variantus: astotdaļās sitieni uz "un",
+      sešpadsmitdaļās uz "e" un "a".
+
+### 4. JSON
+- [x] Papildināt eksportu un importu ar jaunajiem laukiem un palielināt `schema` uz 2.
+- [x] Importējot `schema` 1, "Subdivīzijas" pārvērst par "Laika izjūta" un trūkstošos laukus atstāt tukšus.
+
+### 5. Datu migrācija (no `drumnotes-2026-12-25.json`)
+Imports aizstāj visus datus, tāpēc tieši pirms migrācijas jāpaņem svaigs eksports, lai nepazustu jaunāki ieraksti.
+- [ ] Saglabāt visus 10 vingrinājumus, 16 ierakstus un to id (skaits uz 2026-12-25).
+- [ ] Trepe: "astotdaļas", "trioles", "sešpadsmitdaļas".
+- [ ] Poliritmijas trepe: "astotdaļas", "trioles".
+- [ ] Off-beat: "sešpadsmitdaļas".
+- [ ] Single paradiddle, R un L: "sešpadsmitdaļas" (pieņemts pēc apraksta).
+- [ ] Double stroke roll, R un L: "astotdaļas", tehnika "open-close".
+- [ ] Danger Keep Away: abus laukus atstāt tukšus.
+
+### 6. Pēc ieviešanas
+- [ ] Projekta instrukcijās (`CLAUDE.md`, `data/CLAUDE_PROJECT.md`) nomainīt "Subdivīzijas" uz "Laika izjūta".
+
+## Ideja: treniņu plānošana (vēl jāizlemj)
+- [ ] Katru dienu īsa iesildīšanās ar pamatiem.
+- [ ] 2–3 nedēļas fokusa vingrinājumi, ko spēlē katru dienu.
+- [ ] Pārējie vingrinājumi rotē pa dienām.
+
 ## Attēli vingrinājumiem
 Iespēja vingrinājumam pievienot attēlu (piem., grāmatas lapas foto, nošu fragments).
 Pirmajā versijā viens attēls vingrinājumam; datu struktūra pieļauj vairākus.
@@ -9,7 +51,7 @@ Risinājums (apstiprināts 2026-12-22, vēl nav implementēts):
   Attēlus ielādē tikai, atverot vingrinājumu, nevis startā kopā ar pārējiem datiem.
 - **Izmērs:** pievienojot samazina līdz ~1600 px garākajā malā un saglabā kā JPEG (mērķis: daži simti KB).
   Oriģinālu (piem., HEIC) neglabā. Ja sīkas notis nav salasāmas, palielina līdz ~2400 px.
-- **Eksports:** tajā pašā JSON kā base64, `BACKUP_SCHEMA` → 2. Importam jāpieņem arī vecās kopijas bez attēliem
+- **Eksports:** tajā pašā JSON kā base64, `BACKUP_SCHEMA` → 3 (2 aizņem subdivīzijas un tehnika). Importam jāpieņem arī vecās kopijas bez attēliem
   un viss jāieraksta vienā transakcijā: vai nu ielādējas viss, vai paliek vecie dati.
 - **UI:** attēls redzams vingrinājuma vēstures ekrānā, pievienojams rediģēšanā. Ielogošanas ceļš nemainās.
 

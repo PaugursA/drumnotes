@@ -6,16 +6,18 @@
 
 const DB_NAME = 'drumnotes';
 const DB_VERSION = 1;
-const BACKUP_SCHEMA = 1;
+const BACKUP_SCHEMA = 2;
 const BPM_MIN = 10;
 const BPM_MAX = 400;
 const BPM_STEP = 5;
 const BACKUP_REMIND_DAYS = 14;
 const DAY_MS = 86400000;
 const DEFAULT_KITS = ['Pad', 'Bungas'];
-const DEFAULT_CATEGORIES = ['Rudimenti', 'Subdivīzijas', 'Ritmi', 'Dziesmas'];
+const DEFAULT_CATEGORIES = ['Rudimenti', 'Laika izjūta', 'Ritmi', 'Dziesmas'];
+const RENAMED_CATEGORIES = { 'Subdivīzijas': 'Laika izjūta' };
 const SONG_CATEGORY = 'Dziesmas';
 const HANDLESS_CATEGORIES = ['Ritmi', 'Dziesmas'];
+const SUBDIVISIONS = ['8th', 'triplet', '16th', 'sextuplet'];
 const CHART_RANGES = [[30, '1 mēn.'], [90, '3 mēn.'], [365, 'Gads'], [0, 'Viss']];
 
 const ICON = {
@@ -75,20 +77,27 @@ let detailId = null;
 let chartRange = 90;
 let persisted = false;
 
+const currentCategory = c => RENAMED_CATEGORIES[c] ?? c;
+
 /*
-    Fills fields added after the first release, so older records and backups need no IndexedDB migration.
+    Normalizing fills fields added after the first release, so older records and backups need no IndexedDB migration.
 */
 function normalizeExercise(e) {
-    const category = e.category ?? DEFAULT_CATEGORIES[0];
+    const category = currentCategory(e.category ?? DEFAULT_CATEGORIES[0]);
     return { description: null, targetBpm: null, ...e, category,
              usesHand: e.usesHand ?? !HANDLESS_CATEGORIES.includes(category) };
+}
+
+function normalizeLog(l) {
+    return { ...l, subdivisions: SUBDIVISIONS.filter(s => l.subdivisions?.includes(s)), technique: l.technique ?? null };
 }
 
 async function loadAll() {
     const [exercises, logs, meta] = await Promise.all([getAll('exercises'), getAll('logs'), getAll('meta')]);
     state.exercises = exercises.map(normalizeExercise);
-    state.logs = logs;
+    state.logs = logs.map(normalizeLog);
     state.meta = Object.fromEntries(meta.map(m => [m.key, m.value]));
+    if (state.meta.lastCategory) state.meta.lastCategory = currentCategory(state.meta.lastCategory);
 }
 
 function upsert(list, item) {
@@ -495,6 +504,8 @@ function openLogSheet(exId, logId = null) {
                 bpmFrom,
                 bpmTo,
                 hand,
+                subdivisions: editing?.subdivisions ?? [],
+                technique: editing?.technique ?? null,
                 note: note || null,
                 createdAt: editing?.createdAt ?? Date.now(),
             };
@@ -712,7 +723,9 @@ function validBackup(d) {
             && (e.usesHand === undefined || typeof e.usesHand === 'boolean'))
         && d.logs.every(l => typeof l.id === 'string' && typeof l.exerciseId === 'string' && isDate(l.date)
             && isTime(l.time) && Number.isInteger(l.bpmFrom) && (l.bpmTo === null || Number.isInteger(l.bpmTo))
-            && [undefined, null, 'L', 'R'].includes(l.hand));
+            && [undefined, null, 'L', 'R'].includes(l.hand)
+            && (l.subdivisions === undefined || (Array.isArray(l.subdivisions) && l.subdivisions.every(s => SUBDIVISIONS.includes(s))))
+            && (l.technique == null || typeof l.technique === 'string'));
 }
 
 async function importFile(file) {
@@ -724,7 +737,7 @@ async function importFile(file) {
     if (!confirm(`Aizstāt pašreizējos datus (${state.exercises.length} vingr., ${state.logs.length} ier.) `
                + `ar kopiju no ${when} (${data.exercises.length} vingr., ${data.logs.length} ier.)?`)) return;
 
-    await replaceAll(data.exercises.map(normalizeExercise), data.logs);
+    await replaceAll(data.exercises.map(normalizeExercise), data.logs.map(normalizeLog));
     closeSheet();
     closeDetail();
     render();
