@@ -790,7 +790,8 @@ function exportData() {
     */
     const data = { app: 'drumnotes', schema: BACKUP_SCHEMA, exportedAt: new Date().toISOString(),
                    exercises: state.exercises, logs: state.logs };
-    const name = `drumnotes-${today()}.json`;
+    const now = new Date();
+    const name = `drumnotes-${dateStr(now)}-${timeStr(now).replace(':', '')}.json`;
     const file = new File([JSON.stringify(data, null, 1)], name, { type: 'application/json' });
 
     const done = async () => {
